@@ -2,11 +2,12 @@
 """fake-green-scan.py —— 零 token 扫描"假绿"（按文件聚合，只报最值得看的）
 
 判据（文件级）：未开 set -e/pipefail 且 吞错写法 >=3 处（|| true、>/dev/null 2>&1 无退出码判断），
-或脚本结尾没有退出码传递。输出前 15 个文件，供人复核；不改任何文件。
+或脚本结尾没有退出码传递。默认输出前 15 个文件（--all 输出全量），供人复核；不改任何文件。
 """
-import os, re
+import os, re, sys
 
 ROOT = "/home/j/.openclaw/workspace/tools"
+ALL = "--all" in sys.argv[1:]   # 2026-11-29：--all 输出全量候选（原先固定前 15，maint 复核时 12 个名字被截断）
 SKIP = (".bak", ".pyc", "__pycache__")
 rows = []
 
@@ -38,8 +39,9 @@ for name in sorted(os.listdir(ROOT)):
         rows.append((swallow, os.path.basename(path), sample, has_errexit, no_exit))
 
 rows.sort(key=lambda r: -r[0])
-print("假绿扫描：值得复核 %d 个脚本（吞错 >=3 且无强退出码约束），列前 15" % len(rows))
-for n, f, sample, er, ne in rows[:15]:
+_limit = len(rows) if ALL else 15
+print("假绿扫描：值得复核 %d 个脚本（吞错 >=3 且无强退出码约束），列%s" % (len(rows), "全量" if ALL else "前 15"))
+for n, f, sample, er, ne in rows[:_limit]:
     flags = []
     if not er: flags.append("无set-e")
     if ne: flags.append("结尾不传退出码")

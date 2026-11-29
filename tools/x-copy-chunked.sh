@@ -5,7 +5,7 @@ set -uo pipefail
 SRC="${1:?src}"
 DEST_DIR="${DEST_DIR:-/mnt/x/openclaw-backups}"
 DST="$DEST_DIR/$(basename "$SRC")"
-LOG="${COPY_LOG:-/home/j/.openclaw/workspace/state/work/x-copy-run.log}"}
+LOG="${COPY_LOG:-/home/j/.openclaw/workspace/state/work/x-copy-run.log}"
 say(){ echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
 S=$(stat -c%s "$SRC"); say "start src=$SRC size=$S dst=$DST"
 rm -f "$DST.part"

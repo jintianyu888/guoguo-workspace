@@ -10,6 +10,9 @@ OUT=/mnt/d/openclaw-backups
 XD=/mnt/x/openclaw-backups
 STAGE=/home/j/backup-stage  # 2026-10-18 修：不可放在 /home/j/.openclaw 内（backup create 禁止写入源路径）
 LOG=/home/j/.openclaw/workspace/state/work/bk-run.log
+# 2026-11-29 fix #1078: push mode printed only to LOG; callers saw silent no output.
+# say(): append to LOG and echo to stderr (same log text).
+say() { printf '%s\n' "$*" | tee -a "$LOG" >&2; }
 mkdir -p "$OUT" "$STAGE"
 # 2026-11-15 修（#1001）：退出兜底清理暂存——超时/被杀也会执行，前提是 X 盘已有同尺寸副本
 cleanup_stage() {
@@ -61,6 +64,7 @@ if [ "$1" = "create" ]; then
   if [ "$SKIP" = "1" ]; then F="$DUPF"; else F=$(ls -t "$STAGE"/*.tar.gz 2>/dev/null | head -1); fi
   [ -z "$F" ] && { echo "原生盘无归档产物" >> "$LOG"; exit 1; }
   B=$(basename "$F"); S=$(stat -c%s "$F")
+  say "PUSH_START: $B ($S 字节) -> $DEST"
   if [ -f "$DEST/$B" ] && [ "$(stat -c%s "$DEST/$B" 2>/dev/null)" = "$S" ]; then echo "✅ 新 NAS 已有同大小副本，跳过: $B" | tee -a "$LOG"; exit 0; fi
   if [ "${NP_DRY:-0}" = "1" ]; then echo "[dry] 将落盘 X/D 并推 NAS: $B ($S 字节)"; exit 0; fi
   echo "=== $(date '+%F %T') 打包完成 $B ($S 字节)，开始整文件复制到 D ===" >> "$LOG"
@@ -130,13 +134,14 @@ fi
 fi
 if [ "$1" = "push" ]; then
   F=${2:-$(ls -t "$OUT"/*.tar.gz 2>/dev/null | head -1)}
-  [ -z "$F" ] && { echo "无归档可推送" >> "$LOG"; exit 1; }
-  [ -f "$F" ] || { echo "❌ 源归档不存在: $F" >> "$LOG"; exit 1; }
+  [ -z "$F" ] && { say "NO_ARCHIVE: 无归档可推送 ($OUT)"; exit 1; }
+  [ -f "$F" ] || { say "SOURCE_MISSING: $F"; exit 1; }
   B=$(basename "$F"); S=$(stat -c%s "$F")
+  say "PUSH_START: $B ($S 字节) -> $DEST"
   if [ -f "$DEST/$B" ] && [ "$(stat -c%s "$DEST/$B" 2>/dev/null)" = "$S" ]; then echo "✅ 新 NAS 已有同大小副本，跳过: $B" | tee -a "$LOG"; exit 0; fi
-  nas_guard "$DEST" || { echo "❌ 新 NAS 未挂载，拒绝推送" >> "$LOG"; exit 1; }
+  nas_guard "$DEST" || { say "NAS_NOT_MOUNTED: $DEST"; exit 1; }
   AV=$(df -Pk "$DEST" | awk 'NR==2{print $4*1024}')
-  if [ "${AV:-0}" -lt "$S" ]; then echo "❌ 新 NAS 空间不足：剩余 ${AV:-0} 字节，需要 $S 字节" >> "$LOG"; exit 1; fi
+  if [ "${AV:-0}" -lt "$S" ]; then say "NAS_NO_SPACE: remain=${AV:-0} need=$S"; exit 1; fi
   ok=0; R=0
   if [ "${NP_FORCE_SSH:-0}" != "1" ]; then
     rm -f "$DEST/$B.part"

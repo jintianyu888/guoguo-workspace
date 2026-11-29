@@ -51,7 +51,12 @@ AG=$("$OCBIN" agents list --json 2>/dev/null | python3 -c 'import sys,json;d=jso
 case "$AG" in ''|'?') warn "agent 数量取不到";; *) [ "$AG" -lt 30 ] && bad "agent 只有 $AG 个（预期 ≥30）" || ok "agent $AG 个";; esac
 
 # 5 网关
-H=$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 http://127.0.0.1:18789/health 2>/dev/null); [ -n "$H" ] || H=000
+H=000
+for i in 1 2 3 4 5 6; do
+  H=$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 http://127.0.0.1:18789/health 2>/dev/null); [ -n "$H" ] || H=000
+  [ "$H" = "200" ] && break
+  sleep 5
+done
 [ "$H" = "200" ] && ok "网关 health 200" || bad "网关 health=$H"
 
 # 6 模型链

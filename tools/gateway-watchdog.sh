@@ -130,6 +130,18 @@ BRESET="$W/state/work/.gw-breaker-reset"
 if [ ! -f "$BRESET" ]; then
   N78=$(journalctl --user -u openclaw-gateway --since "6 hours ago" --no-pager 2>/dev/null | grep -cE "status=78|database disk image is malformed")
   [ -z "$N78" ] && N78=0
+  # 2026-11-29 主公开：熔断前先尝试库自动修复（用 15 分钟快照回滚），再决定是否停手
+  REPAIR_MARK="$W/state/work/.gw-db-repair-$BOOTID"
+  if [ ! -f "$REPAIR_MARK" ]; then
+    touch "$REPAIR_MARK" 2>/dev/null || true
+    log "熔断触发：先尝试库自动修复"
+    bash "$W/tools/db-autorepair.sh" --apply >>"$LOG" 2>&1 || true
+    if bash "$W/tools/db-integrity-gate.sh" 2>/dev/null | tail -1 | grep -q GATE_PASS; then
+      log "库已自动修复，解除熔断并继续拉起"
+      timeout 60 bash "$W/tools/notify.sh" --alert "GATEWAY-DB-AUTOREPAIR: 库损坏已自动恢复（快照回滚），看门狗继续拉起" >/dev/null 2>&1 || true
+      N78=0
+    fi
+  fi
   if [ "$N78" -ge 3 ]; then
     log "熔断：6 小时内 $N78 次 FATAL-78/坏库，停止自动拉起（人工处置后 touch $BRESET 解除）"
     if [ "$ALARMED" != "1" ]; then

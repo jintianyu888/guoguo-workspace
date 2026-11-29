@@ -26,6 +26,12 @@ def fetch(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (news-fetch)"})
     return urllib.request.urlopen(req, timeout=timeout).read()
 
+ZH = {"Sunny":"晴","Clear":"晴","Partly cloudy":"多云","Partly Cloudy":"多云","Cloudy":"阴","Overcast":"阴",
+      "Mist":"薄雾","Fog":"雾","Haze":"霾","Smoky haze":"烟霾","Severe smog":"重度霾",
+      "Light rain":"小雨","Patchy rain nearby":"局部有雨","Light drizzle":"毛毛雨","Moderate rain":"中雨","Heavy rain":"大雨","Patchy light rain":"零星小雨",
+      "Light snow":"小雪","Light snow showers":"小阵雪","Moderate snow":"中雪","Patchy snow nearby":"局部有雪","Blowing snow":"吹雪","Heavy snow":"大雪",
+      "Thundery outbreaks possible":"可能有雷阵雨","Freezing fog":"冻雾","Light freezing rain":"冻雨","Patchy rain possible":"可能有雨","Light rain shower":"阵雨"}
+
 def conv24(s):
     s = (s or "").strip()
     m = re.match(r"^(\d{1,2}):(\d{2})\s*(AM|PM)?$", s)
@@ -47,10 +53,12 @@ for _ in range(3):
         w = None
         time.sleep(1)
 desc = ""; tmin = tmax = None; wind = hum = uv = rain = None; sr = ""; ss = ""
+curt = ""; feel = ""
 if w:
     try:
         cur = w["current_condition"][0]; d0 = w["weather"][0]
         desc = cur["weatherDesc"][0]["value"].strip()
+        curt = cur.get("temp_C", ""); feel = cur.get("FeelsLikeC", "")
         tmin, tmax = int(d0["mintempC"]), int(d0["maxtempC"])
         wind = int(float(cur.get("windspeedKmph") or 0))
         hum = cur.get("humidity", "?")
@@ -62,7 +70,7 @@ if w:
     except Exception:
         pass
 if w:
-    print("⛅ 天气（%s）：%s，%s~%s℃" % (city, desc or "—", tmin, tmax))
+    print("⛅ 天气（%s）：%s，%s~%s℃（实况%s℃ · 体感%s℃）" % (city, ZH.get(desc, desc) or "—", tmin, tmax, curt or "?", feel or "?"))
     print("   湿度%s%% · 风%s km/h · 降雨概率%s%% · 紫外线%s · 日出%s 日落%s" % (hum, wind, rain, uv, sr, ss))
 else:
     try:
@@ -96,6 +104,7 @@ try:
         if ew:
             ecur = ew["current_condition"][0]; ed0 = ew["weather"][0]
             edesc = ecur["weatherDesc"][0]["value"].strip()
+            eclt = ecur.get("temp_C", ""); efeel = ecur.get("FeelsLikeC", "")
             etmin, etmax = int(ed0["mintempC"]), int(ed0["maxtempC"])
             ewind = int(float(ecur.get("windspeedKmph") or 0))
             ehum = ecur.get("humidity", "?")
@@ -116,7 +125,7 @@ try:
             if etmax - etmin >= 8: etips.append("昼夜温差%d℃，早晚加衣" % (etmax - etmin))
             if erain >= 40: etips.append("降雨概率%d%%，带伞" % erain)
             if ewind >= 30: etips.append("风力较大（%d km/h）" % ewind)
-            print("⛅ 天气（%s）：%s，%s~%s℃" % (ecity, edesc or "—", etmin, etmax))
+            print("⛅ 天气（%s）：%s，%s~%s℃（实况%s℃ · 体感%s℃）" % (ecity, ZH.get(edesc, edesc) or "—", etmin, etmax, eclt or "?", efeel or "?"))
             print("   湿度%s%% · 风%s km/h · 降雨概率%s%% · 紫外线%s · 日出%s 日落%s" % (ehum, ewind, erain, euv, esr, ess))
             print("🧥 穿衣（%s）：%s%s" % (ecity, ebase, ("；" + "；".join(etips)) if etips else ""))
         else:

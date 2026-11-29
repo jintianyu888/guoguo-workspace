@@ -11,7 +11,7 @@
   python3 tools/quota-scrape.py --run
   python3 tools/quota-scrape.py --show
 """
-import json, os, random, re, subprocess, sys, time
+import json, os, random, re, shutil, subprocess, sys, time
 from datetime import datetime
 
 WS = "/home/j/.openclaw/workspace"
@@ -20,6 +20,10 @@ TARGETS = os.path.join(D, "quota-targets.json")
 QUOTAS = os.path.join(D, "quotas.json")
 LOCK = os.path.join(D, "quota-scrape.lock")
 NOTIFY = os.path.join(WS, "tools/notify.sh")
+# 2026-11-29 修：cron 环境 PATH 里可能没有 openclaw，导致 timeout 报 rc=127
+# 「failed to execute process」；这里一次性解析成绝对路径（可被环境变量覆盖）。
+OC_BIN = os.environ.get("QUOTA_OC_BIN") or shutil.which("openclaw") or "/home/j/.npm-global/bin/openclaw"
+TIMEOUT_BIN = shutil.which("timeout") or "/usr/bin/timeout"
 
 def now(): return datetime.now()
 def in_active_hours(t):
@@ -92,7 +96,7 @@ def browser(args, timeout=90):
         profs.append("")
     rc, out = 1, ""
     for prof in profs:
-        cmd = ["timeout", str(timeout), "openclaw", "browser", args[0]]
+        cmd = [TIMEOUT_BIN, str(timeout), OC_BIN, "browser", args[0]]
         if prof:
             cmd += ["--browser-profile", prof]
         cmd += args[1:] + ["--json"]
@@ -210,7 +214,7 @@ def run(only=None):
     if os.environ.get("QUOTA_PREFLIGHT", "1") != "0":
         _prof = os.environ.get("QUOTA_BROWSER_PROFILE", "chrome")
         if _prof:
-            _p = subprocess.run(["timeout", "15", "openclaw", "browser", "open", "about:blank",
+            _p = subprocess.run([TIMEOUT_BIN, "15", OC_BIN, "browser", "open", "about:blank",
                                  "--browser-profile", _prof, "--json"],
                                 capture_output=True, text=True)
             _o = (_p.stdout or "") + (_p.stderr or "")
@@ -236,6 +240,11 @@ def run(only=None):
             low = err.lower()
             if "login" in low or "登录" in err or "extension is not connected" in low or "cli_error" in low:
                 st["status"] = "login_required"
+                # 2026-11-29 修：登录态失效的厂商每轮都被重试，单轮 5 家能烧到 600s+ 被判超时，
+                # 连带把正常厂商的刷新一起拖死；改为触发 6 小时冷却，与本文件既有的防封设计一致。
+                if not st.get("cooldown_until") or st["cooldown_until"] <= time.time():
+                    st["cooldown_until"] = int(time.time() + 6*3600)
+                    logline("QUOTA_AUTH %s: login_required（冷却 6 小时；仅记录，不推送）" % name)
             else:
                 st["status"] = "error"
             st["error"] = err

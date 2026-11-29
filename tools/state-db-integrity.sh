@@ -11,17 +11,32 @@ BAD=0
 check(){
   src=$1; name=$(basename "$src")
   [ -f "$src" ] || { echo "SKIP $name 不存在" >> "$LOG"; return; }
-  cp -f "$src" "$TMP/$name" 2>/dev/null || { echo "WARN $name 复制失败" >> "$LOG"; return; }
-  out=$(python3 - "$TMP/$name" <<'PY'
+  # 2026-11-29 修：禁止 cp 活库（WAL 下切出不一致副本 -> 假 BAD）。改用 sqlite3 在线备份 API。
+  snap(){
+    python3 - "$1" "$TMP/$name" <<PY
 import sqlite3,sys
 try:
-    c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
-    print(c.execute('PRAGMA integrity_check').fetchone()[0])
+    s=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
+    d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()
+    c=sqlite3.connect('file:'+sys.argv[2]+'?mode=ro',uri=True)
+    print(c.execute('PRAGMA integrity_check').fetchone()[0]); c.close()
 except Exception as e:
     print('ERR '+str(e))
 PY
-)
-  if [ "$out" = "ok" ]; then echo "OK $name" >> "$LOG"; else echo "BAD $name -> $out" >> "$LOG"; BAD=1; fi
+  }
+  out=$(snap "$1"); rm -f "$TMP/$name"
+  case "$out" in
+    ok) : ;;
+    *) out2=$(snap "$1"); rm -f "$TMP/$name"
+       if [ "$out2" = "ok" ]; then out="ok(2nd)"; else out="$out2"; fi ;;
+  esac
+  case "$out" in
+    ok|ok\(2nd\)) echo "OK $name $out" >> "$LOG" ;;
+    *"missing from index"*|*"wrong # of entries in index"*)
+       echo "BAD-INDEX $name -> $out（索引级不一致；用在线备份快照复验，仍BAD 才 REINDEX）" >> "$LOG"; BAD=1 ;;
+    *) echo "BAD-PAGE $name -> $out" >> "$LOG"; BAD=1 ;;
+  esac
+
 }
 echo "=== $(date '+%F %T')" >> "$LOG"
 check "$S/openclaw.sqlite"
