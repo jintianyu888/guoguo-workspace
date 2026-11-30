@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>果果助手</title>
 <style>
   :root{
@@ -1422,7 +1422,188 @@ body.hud .pc>.m>.bar{width:100%!important;height:3px!important;border-radius:2px
 body.hud .pc>.m>.bar>b{background:#3e9fe7!important}
 body.hud .pc>.m.c-y>.top>.val{color:#d9edfc!important}
 body.hud .pc>.m.c-r>.top>.val{color:#ffffff!important}
+
+/* ===== v4.7.0 手机窄屏版（2026-11-30 主公令；<=520px 生效，桌面规则零改动） ===== */
+@media (max-width:520px){
+  html,body{max-width:100%;overflow-x:hidden!important}
+  body{-webkit-text-size-adjust:100%}
+  /* 关掉字母雨 canvas，省电防糊字 */
+  #hudcanvas{display:none!important}
+  /* 安全区：刘海/底部手势区 */
+  body.hud .wrap,body .wrap{
+    padding:calc(46px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))!important;
+    gap:8px!important;
+  }
+  /* 信息条两行自适应 */
+  body.hud #ocTop{top:calc(8px + env(safe-area-inset-top))!important;left:calc(8px + env(safe-area-inset-left))!important;right:calc(8px + env(safe-area-inset-right))!important;white-space:normal!important;line-height:1.35!important;font-size:12px!important;flex-wrap:wrap!important;height:auto!important}
+  body.hud #ocIdle{bottom:calc(8px + env(safe-area-inset-bottom))!important;left:calc(8px + env(safe-area-inset-left))!important;right:calc(8px + env(safe-area-inset-right))!important;white-space:normal!important;line-height:1.35!important;font-size:12px!important;flex-wrap:wrap!important;height:auto!important}
+  /* 头部：单列堆叠 */
+  body.hud header,header{display:flex!important;flex-direction:column!important;gap:8px!important;height:auto!important;min-height:0!important}
+  body.hud .hcard,body.hud .hcard.hl,body.hud .hcard.hr{width:100%!important;min-width:0!important;height:auto!important;min-height:0!important}
+  body.hud .hrbody{grid-template-columns:1fr!important;gap:6px!important}
+  /* 主体单列 */
+  body.hud .main,.main{display:grid!important;grid-template-columns:1fr!important;gap:8px!important;height:auto!important;min-height:0!important}
+  body.hud .split,.split{display:block!important;min-width:0!important}
+  body.hud .now3,.now3{grid-template-columns:1fr!important;gap:8px!important}
+  body.hud .nowbt,.nowbt{display:block!important}
+  body.hud .tstack,.tstack{display:grid!important;grid-template-columns:1fr!important;gap:8px!important}
+  body.hud .panel{min-width:0!important;max-width:100%!important}
+  body.hud .panel>h2{height:40px!important;min-height:40px!important;max-height:40px!important;line-height:40px!important;font-size:14px!important;padding:0 10px!important}
+  /* 状态卡片：单列，间距 8-10px */
+  body.hud .cards,.cards{display:grid!important;grid-template-columns:1fr!important;gap:8px!important}
+  body.hud .card{min-height:0!important}
+  body.hud .card .v,.card .v{font-size:17px!important}
+  body.hud .card .k span,.card .k span{font-size:13px!important}
+  /* 30 个实况窗：窄屏 5 列 × 6 行，字号不低于 11px */
+  body.hud .statusgrid .pc{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;grid-auto-rows:56px!important;gap:6px!important;overflow:visible!important}
+  body.hud .pc>.m{padding:3px 2px!important;border-radius:7px!important;min-width:0!important}
+  body.hud .pc>.m>.top{gap:1px!important;min-width:0!important;overflow:hidden!important}
+  body.hud .statusgrid .pc > .m > .top > .lbl,body.hud .statusgrid .pc > .m > .top > .val,body.hud .statusgrid .pc > .m > .top > .val > small{font-size:11px!important;line-height:1.15!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important}
+  /* 正文与数值下限 */
+  body.hud .tframebody,.body,#ablist{font-size:13px!important}
+  body.hud .val,body.hud .stockrow b,.stocks b{font-size:15px!important}
+  /* 底部操作按钮换行不溢出 */
+  body.hud .ops-right,body.hud .opsbar{flex-wrap:wrap!important;gap:6px!important}
+  body.hud .opsbtn{font-size:12px!important;padding:5px 8px!important}
+  /* 终端/日志块窄屏可换行 */
+  body.hud pre,body.hud .opsout{white-space:pre-wrap!important;word-break:break-all!important;font-size:12px!important}
+}
+
+
+/* ===== v4.7.0 手机窄屏修正（承接上块，验证后追加） ===== */
+@media (max-width:520px){
+  body.hud .wzone,body.hud .wzone.dalian,body.hud .wzone.cc-week{width:100%!important;min-width:0!important;max-width:100%!important;overflow:hidden!important}
+  body.hud .cw-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;width:auto!important;max-width:100%!important}
+  body.hud .cc-top{flex-wrap:wrap!important;gap:4px!important}
+  body.hud .stocks,#stocks{width:100%!important;max-width:100%!important;overflow:hidden!important;white-space:nowrap!important}
+  body.hud .balpanel .body{display:grid!important;grid-template-columns:1fr!important;gap:8px!important}
+  body.hud .panel>h2{white-space:nowrap!important;overflow:hidden!important}
+  body.hud .panel>h2 .tag{max-width:42%!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;flex:0 1 auto!important}
+  body.hud .panel>h2 .rfbtn{flex:0 0 auto!important}
+  body.hud .chips,body.hud .themeDots{flex-wrap:wrap!important;max-width:100%!important;overflow:hidden!important}
+  body.hud .tframeh{min-width:0!important;gap:4px!important}
+  body.hud .tframeh>span{min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+  body.hud .tplan,body.hud .updated,body.hud .bu,body.hud .u4,body.hud .bal-tag{max-width:100%!important;overflow-wrap:anywhere!important;white-space:normal!important}
+  body.hud #opshealth{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  body.hud .statusgrid{min-width:0!important;max-width:100%!important}
+}
+
+/* v4.7.0 手机修正2：.hrbody 是 flex 不是 grid */
+@media (max-width:520px){
+  body.hud .hrbody{display:flex!important;flex-direction:column!important;gap:6px!important;min-width:0!important}
+  body.hud .hrbody>.wzone{border-left:none!important;padding:12px 0 0!important}
+  body.hud #cc-dalian{min-width:0!important;width:100%!important;overflow:hidden!important}
+  body.hud .themeDots{display:flex!important;flex-wrap:wrap!important;overflow:hidden!important;max-width:100%!important}
+}
+
+/* v4.7.0 手机修正3：面板标题允许换行，按钮/主题点不溢出 */
+@media (max-width:520px){
+  body.hud .panel>h2{flex-wrap:wrap!important;height:auto!important;min-height:38px!important;max-height:none!important;line-height:1.35!important;padding:6px 10px!important;overflow:visible!important}
+  body.hud .panel>h2>span,body.hud .panel>h2>a,body.hud .panel>h2>button{flex:0 1 auto!important;max-width:100%!important}
+}
+
+/* v4.7.0 手机修正4：底部四块改单列 + 未来天气 3 列 */
+@media (max-width:520px){
+  body.hud .bottomrow{display:grid!important;grid-template-columns:1fr!important;gap:8px!important}
+  body.hud #cc-dalian7 .cw-grid,body.hud .cc-week .cw-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  body.hud #cc-dalian7,body.hud .cc-week{overflow:hidden!important;max-width:100%!important}
+}
+
+/* v4.7.0 手机修正5：天气格彻底自适应 */
+@media (max-width:520px){
+  body.hud .cw-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;gap:4px!important}
+  body.hud .cw-cell{min-width:0!important;width:auto!important;max-width:100%!important;overflow:hidden!important}
+  body.hud .cw-cell b,body.hud .cw-cell i,body.hud .cw-cell span{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}
+}
+
+@media (max-width:520px){ #rainfx{display:none!important} }
+
+/* ===== v4.7.1 窄屏可读性修正（2026-11-30 主公令：姓名不许截、数值单位不许换行、正文不许省略号） ===== */
+@media (max-width:520px){
+  /* ① 回复状态：姓名给足宽度，永远不省略；状态/时间可折行 */
+  body.hud #ablist .row .top,body.hud #now .row .top{flex-wrap:wrap!important;gap:3px 8px!important;align-items:baseline!important}
+  body.hud #ablist .row .nm,body.hud #now .row .nm{
+    flex:1 1 auto!important;min-width:5.2em!important;white-space:normal!important;
+    overflow:visible!important;text-overflow:clip!important;word-break:break-word!important}
+  body.hud #ablist .row .pill,body.hud #ablist .row .meta,body.hud #ablist .row .tok{
+    flex:0 0 auto!important;white-space:nowrap!important}
+  body.hud #ablist .row .tok{max-width:100%!important;overflow:hidden!important;text-overflow:clip!important}
+  /* ② 正文一律不省略：允许换行 */
+  body.hud #ablist .row .aline,body.hud #ablist .row .aline .atext,body.hud .tframebody .row,body.hud .tframebody .titem{
+    white-space:normal!important;overflow:visible!important;text-overflow:clip!important;word-break:break-word!important}
+  /* ③ 实况窗：数值+单位同一行；390 放不下就 4 列 × 8 行 */
+  body.hud .statusgrid .pc{grid-template-columns:repeat(4,minmax(0,1fr))!important;grid-auto-rows:52px!important;gap:5px!important}
+  body.hud .statusgrid .pc .m{padding:2px 1px!important}
+  body.hud .statusgrid .pc .m .top{gap:0!important;justify-content:center!important}
+  body.hud .statusgrid .pc .m .top .val{white-space:nowrap!important;overflow:visible!important;text-overflow:clip!important;font-size:12px!important;line-height:1.1!important}
+  body.hud .statusgrid .pc .m .top .val>small{font-size:10px!important;margin-left:1px!important;white-space:nowrap!important}
+  body.hud .statusgrid .pc .m .top .lbl{font-size:10.5px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:clip!important}
+  /* ④ 状态条：两行各自独立，不叠字 */
+  body.hud #ocTop,body.hud #ocIdle{line-height:1.5!important;row-gap:2px!important;max-height:none!important;overflow:visible!important}
+  body.hud #ocTop>*,body.hud #ocIdle>*{line-height:1.5!important}
+}
+
+/* ===== v4.7.1b 任务表窄屏：单列堆叠，姓名/计划/倒计时全部换行不省略 ===== */
+@media (max-width:520px){
+  body.hud .trow{display:grid!important;grid-template-columns:1fr!important;gap:1px 0!important;padding:6px 8px!important;align-items:start!important}
+  body.hud .trow .tc-name,body.hud .trow .tc-sch,body.hud .trow .tc-next,body.hud .trow .tc-st,body.hud .trow .tc-act{
+    width:auto!important;max-width:100%!important;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;word-break:break-word!important;font-size:13px!important}
+  body.hud .trow .tc-name{font-size:14px!important;line-height:1.3!important}
+  body.hud .trow .pill,body.hud .trow .tag{white-space:nowrap!important;flex:0 0 auto!important}
+  /* 状态条两行：各自独立块，不压字 */
+  body.hud #ocTop,body.hud #ocIdle{align-items:center!important;gap:6px 10px!important;flex-wrap:wrap!important;min-height:22px!important}
+}
+
+/* ===== v4.7.1c 收尾：标签/徽标/模型名一律换行，不留省略号 ===== */
+@media (max-width:520px){
+  body.hud .tag,body.hud .bz,body.hud .term,body.hud .reg,body.hud .regn,body.hud .regm,body.hud .regc,body.hud .regmore,
+  body.hud .rv,body.hud .wzone b,body.hud .wzone span,body.hud .hcard .b,body.hud .stocks b{
+    white-space:normal!important;overflow:visible!important;text-overflow:clip!important;max-width:100%!important;word-break:break-word!important;flex:0 1 auto!important}
+  body.hud .panel>h2 .tag{max-width:100%!important}
+  body.hud .panel>h2{flex-wrap:wrap!important;row-gap:2px!important}
+}
+
+/* ===== v4.7.1d 精确覆盖：h2 标签、天气格、模型行 ===== */
+@media (max-width:520px){
+  body.hud .panel>h2 .tag,body.hud .panel>h2>span.tag{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;max-width:100%!important;flex:0 1 auto!important;text-align:right!important}
+  body.hud .cw-cell{white-space:normal!important;overflow:visible!important;min-width:0!important}
+  body.hud .cw-cell b,body.hud .cw-cell i,body.hud .cw-cell span{white-space:normal!important;overflow-wrap:anywhere!important;word-break:break-word!important;overflow:visible!important;text-overflow:clip!important}
+  body.hud .regrow{flex-wrap:wrap!important;align-items:flex-start!important;gap:2px 6px!important}
+  body.hud .regrow .regn,body.hud .regrow .regm{flex:1 1 100%!important;min-width:0!important;max-width:100%!important;white-space:normal!important;overflow:visible!important;text-overflow:clip!important}
+}
+
+/* ===== v4.7.1e 行情条：窄屏换行成 3 列，名称不省略 ===== */
+@media (max-width:520px){
+  body.hud .stocks{flex-wrap:wrap!important;gap:6px!important;overflow:visible!important;height:auto!important}
+  body.hud .stocks .schip{flex:1 1 calc(33.333% - 6px)!important;min-width:92px!important;padding:5px 7px!important}
+  body.hud .stocks .schip .sn{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;font-size:11px!important;line-height:1.2!important;word-break:break-word!important}
+  body.hud .stocks .schip .sp{font-size:15px!important}
+}
+
+/* ===== v4.7.1f 待办行：名称整行显示，不再 2 行截断；日期另起 ===== */
+@media (max-width:520px){
+  body.hud .titem{flex-wrap:wrap!important;gap:3px 6px!important;padding:6px 4px!important;align-items:flex-start!important}
+  body.hud .titem .tx{flex:1 1 100%!important;display:block!important;overflow:visible!important;-webkit-line-clamp:unset!important;white-space:normal!important;word-break:break-word!important}
+  body.hud .titem .tm{flex:0 0 auto!important;white-space:nowrap!important;margin-left:auto!important}
+  body.hud .titem .tdot{margin-top:5px!important}
+}
+
+/* ===== v4.7.1g 解除定高：卡片与待办区改自适应高度，杜绝相互压字 ===== */
+@media (max-width:520px){
+  body.hud .statusgrid,body.hud .cards,body.hud .statusgrid .pc{height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important}
+  body.hud .cards>.card,body.hud .card{height:auto!important;min-height:64px!important;max-height:none!important;overflow:visible!important}
+  body.hud .panel,body.hud .panel>.body,body.hud .tframe,body.hud .tframebody,body.hud .tstack,body.hud .now3,body.hud .main,body.hud .split{
+    height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important}
+  body.hud #ablist,body.hud #now,body.hud #todos-mine,body.hud #todos-gg,body.hud #todos-frozen{height:auto!important;max-height:none!important;overflow:visible!important}
+}
+
+/* ===== v4.7.1h 状态条窄屏改纵向堆叠，彻底避免两行压字 ===== */
+@media (max-width:520px){
+  body.hud #ocTop,body.hud #ocIdle{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:2px!important;height:auto!important;min-height:30px!important;padding:4px 8px!important;white-space:normal!important}
+  body.hud #ocTop>span,body.hud #ocIdle>span,body.hud #ocTop>div,body.hud #ocIdle>div{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.45!important;max-width:100%!important}
+}
 </style>
+  <link rel="manifest" href="/manifest.webmanifest">
 </head>
 <body class="hud">
 <canvas id="hudcanvas"></canvas>
@@ -4245,6 +4426,7 @@ renderClock();
     g.restore();
   }
   function startRain(){
+    if(window.matchMedia && window.matchMedia('(max-width:520px)').matches){ return; }
     if(rainEl){ rainDrain=false; return; }
     rainDrain=false;
     var G=_rainLimit(), W=G.W, H=G.bot-G.top;

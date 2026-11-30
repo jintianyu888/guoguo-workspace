@@ -143,6 +143,41 @@ esac
 # 2026-11-01: 干跑，只打印最终消息体不发（验证出处/归属格式用）
 if [ "${NOTIFY_DRYRUN:-0}" = "1" ]; then printf '%s\n' "$MSG"; exit 0; fi
 
+# ── 2026-11-30 批次1：投递失败结构化落账（maint 方案 v1，果果评审通过）──
+# 人读账 state/notify-fail.log 保留；这里再加机器账 state/work/notify-fail.jsonl
+# 字段：ts/kind(alert|digest|notify)/target/account/rc/err160/text500/source
+_notify_kind(){ if [ "${NOTIFY_ALERT:-0}" = "1" ]; then echo alert; elif [ "${NOTIFY_DIGEST:-0}" = "1" ]; then echo digest; else echo notify; fi; }
+notify_fail_log(){
+  local rc="$1" err="$2" jf
+  jf=/home/j/.openclaw/workspace/state/work/notify-fail.jsonl
+  mkdir -p "$(dirname "$jf")" 2>/dev/null
+  python3 - "$jf" "$rc" "$err" "$(_notify_kind)" "${TARGET:-}" "${ACC:-}" "${MSG:-}" "${NOTIFY_FROM:-${NOTIFY_SOURCE:-}}" <<'PY' 2>/dev/null
+import json,sys,datetime,os,fcntl
+jf,rc,err,kind,target,acc,msg,src=sys.argv[1:9]
+rec={"ts":datetime.datetime.now().isoformat(timespec="seconds"),"kind":kind,"target":target,
+     "account":acc,"rc":int(rc) if str(rc).lstrip("-").isdigit() else rc,
+     "err":err[:160],"text":msg[:500],"source":src}
+try:
+    d=os.path.dirname(jf)
+    if d: os.makedirs(d,exist_ok=True)
+    if os.path.exists(jf) and os.path.getsize(jf)>2*1024*1024:
+        os.replace(jf,jf+".1")
+    with open(jf,"a",encoding="utf-8") as f:
+        fcntl.flock(f,fcntl.LOCK_EX)
+        f.write(json.dumps(rec,ensure_ascii=False)+"\n")
+        fcntl.flock(f,fcntl.LOCK_UN)
+except Exception:
+    pass
+PY
+}
+# 测试钩子：NOTIFY_FORCE_FAIL=1 强制走失败分支（不真发、不进 webhook），供验收注入
+if [ "${NOTIFY_FORCE_FAIL:-0}" = "1" ]; then
+  echo "$(date '+%F %T') notify forced-fail: ${MSG:0:60} | rc=99 err=forced-fail(NOTIFY_FORCE_FAIL=1)" >> /home/j/.openclaw/workspace/state/notify-fail.log
+  notify_fail_log 99 "forced-fail(NOTIFY_FORCE_FAIL=1)"
+  if [ "${NOTIFY_LENIENT:-0}" = "1" ]; then exit 0; fi
+  exit 3
+fi
+
 # ── 静默窗(04:00–06:05)不丢消息：入队，06:10 由 notify-flush.sh 重放（P1 2026-10-26）──
 QDIR=/home/j/.openclaw/workspace/state/notify-queue
 enqueue() {
@@ -229,10 +264,16 @@ if [ "$SENT" != "1" ]; then
   if [ "$_rc" != "0" ]; then
     _err=$(tail -2 "$_ef" 2>/dev/null | tr '\n' ' ' | head -c 160)
     echo "$(date '+%F %T') notify failed/timeout: ${MSG:0:60} | rc=$_rc err=${_err:-none}" >> /home/j/.openclaw/workspace/state/notify-fail.log
+    notify_fail_log "$_rc" "${_err:-none}"
     FAILED=1
   fi
   rm -f "$_ef"
 fi
 # 2026-11-03：严格模式，供需要"确认送达"的调用方（开机回执等）判断真实结果；默认仍 exit 0 不影响既有调用方
-if [ "${NOTIFY_STRICT:-0}" = "1" ] && [ "$FAILED" = "1" ]; then exit 1; fi
+# 2026-11-30 批次1：默认严格——投递失败 exit 3（专码，与业务失败 1 区分）
+# 逃生门 NOTIFY_LENIENT=1 只给"成功通告"类调用方（告警类仍按失败处理）
+if [ "$FAILED" = "1" ]; then
+  if [ "${NOTIFY_LENIENT:-0}" = "1" ] && [ "${NOTIFY_ALERT:-0}" != "1" ]; then exit 0; fi
+  exit 3
+fi
 exit 0

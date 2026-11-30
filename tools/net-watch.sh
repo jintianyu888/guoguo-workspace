@@ -5,7 +5,7 @@ WS=/home/j/.openclaw/workspace
 ST=${NETWATCH_STATE:-$WS/state/work/net-watch.json}
 LOG=${NETWATCH_LOG:-$WS/state/net-watch.jsonl}
 mkdir -p "$(dirname "$ST")" "$(dirname "$LOG")"
-now=$(date +%s); hm=$(date +%H%M)
+now=$(date +%s); hm=${NETWATCH_HM:-$(date +%H%M)}
 
 notify(){
   if [ "${NETWATCH_NOTIFY_DRY:-0}" = "1" ]; then echo "[DRY] $*"; return 0; fi
@@ -47,10 +47,9 @@ else
   fail=$((fail+1)); ok=0
   if [ "$down_since" -eq 0 ]; then down_since=$now; fi
   if [ "$quiet" -eq 1 ]; then
-    if [ "$fail" -ge 10 ] && [ "$alerting" -eq 0 ]; then
-      notify --alert "⚠️ 告警｜凌晨断网未按惯例恢复（已约 $((fail*3)) 分钟），请检查光猫/线路"
-      alerting=1; alerts=1; last_alert=$now; act="quiet-alert"
-    fi
+    # 2026-11-30 双审（qwen+glm 一致）：窗内一律挂起，交 05:30 后 dawn 分支统一判定
+    # 缘由：运营商每日 04:45 前后例行重拨约 30 分钟，窗内阈值贴着典型时长 → 每天必误报
+    if [ "$fail" -ge 10 ] && [ "$alerting" -eq 0 ]; then act="quiet-deferred"; fi
   else
     if [ "$fail" -ge 4 ] && [ "$alerting" -eq 0 ]; then
       notify --alert "⚠️ 告警｜断网：连续 4 次探测失败（约 12 分钟），失败目标:${detail}"

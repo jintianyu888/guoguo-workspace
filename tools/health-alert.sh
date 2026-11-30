@@ -8,7 +8,7 @@ W=/home/j/.openclaw/workspace; ST=$W/state/.alert-state
 # 静默窗口：定时断网时段（默认 04:00–05:00）不报错（2026-10-05 主公令）
 python3 "$W/tools/quiet_window.py" >/dev/null 2>&1 && exit 0
 mkdir -p "$W/state" "$ST"; NOW=$(date +%s)
-ALERTS=""; RED=0
+ALERTS=""; RED=0; NF=0   # 2026-11-30：NF=本回合告警投递失败次数
 add(){ ALERTS="${ALERTS}${ALERTS:+
 }$1"; }
 # ① 备份任务是否失败（只盯备份相关任务）
@@ -102,12 +102,22 @@ if [ -n "$ALERTS" ]; then
   echo "[$(date '+%F %T')] $ALERTS" >> "$W/state/security-alerts.md"
   MSG="🚨【备份/安全提醒】
 $ALERTS"
+  # 2026-11-30 批次1：去掉 || true。告警器自己投递失败必须可见（cron 记错误 + exit 4），
+  # 且 exit 4 绝不回调 notify（否则失败风暴自己打自己）。
+  NOTIFY_STRICT=1
   if [ "${RED:-0}" = "1" ]; then
-    timeout 40 bash "$W/tools/notify.sh" --alert "$MSG" >/dev/null 2>&1 || true
+    NOTIFY_STRICT=1 timeout 40 bash "$W/tools/notify.sh" --alert "$MSG" >/dev/null 2>&1; _nrc=$?; \
+      [ "$_nrc" != 0 ] && { NF=$((NF+1)); echo "$(date '+%F %T') health-alert 投递失败(alert rc=$_nrc)" >> "$W/state/work/health-alert-fail.log"; }
   else
-    timeout 40 bash "$W/tools/notify.sh" --digest "$MSG" >/dev/null 2>&1 || true
+    NOTIFY_STRICT=1 timeout 40 bash "$W/tools/notify.sh" --digest "$MSG" >/dev/null 2>&1; _nrc=$?; \
+      [ "$_nrc" != 0 ] && { NF=$((NF+1)); echo "$(date '+%F %T') health-alert 投递失败(digest rc=$_nrc)" >> "$W/state/work/health-alert-fail.log"; }
   fi
+  echo "$(date '+%F %T') 本回合告警投递失败 $NF 次（机器账 state/work/notify-fail.jsonl）" >> "$W/state/work/health-alert-fail.log" 2>/dev/null
 fi
 
 # ⑥ 磁盘水位硬闸（2026-11-07 #222 主公批准）：85% 清泄漏、92% 深度清理
 bash "$W/tools/disk-watermark-guard.sh" >/dev/null 2>&1 || true
+
+# 2026-11-30 批次1：告警投递失败退出码 4（cron 可见），不回调 notify 防风暴
+if [ "${NF:-0}" -gt 0 ]; then exit 4; fi
+exit 0

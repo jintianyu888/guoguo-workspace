@@ -32,7 +32,7 @@ LOCS = [
     ("d",   "/mnt/d/openclaw-backups",                            "hot",  {"daily": 1}),
     ("e",   "/mnt/e/openclaw-backups",                            "warm", {"daily": 3}),
     ("h",   "/mnt/h/openclaw-backups",                            "cold", {"daily": 5, "weekly": 4, "monthly": 3}),
-    ("nas", "/mnt/nas/archive/jinyu/openclaw-archives",           "cold", {"daily": 3, "weekly": 2, "monthly": 1}),
+    ("nas", "/mnt/nas/archive/jinyu/openclaw-archives",           "cold", {"daily": 2, "weekly": 1, "monthly": 1}),
 ]
 COLD = {"h", "nas"}
 PAT = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})")
@@ -69,8 +69,11 @@ def scan():
                 sz = f.stat().st_size
             except OSError:
                 continue
-            e = inv.setdefault(f.name, {"size": sz, "locs": {}})
+            e = inv.setdefault(f.name, {"size": sz, "locs": {}, "locs_size": {}})
             e["locs"][l] = str(f)
+            e.setdefault("locs_size", {})[l] = sz
+            if sz > e["size"]:
+                e["size"] = sz
     return inv
 
 
@@ -132,7 +135,9 @@ def main():
 
     # 每个对象的副本数与冷档覆盖
     for n, e in inv.items():
-        e["solid"] = {l for l in e["locs"] if not l.endswith("q")}
+        # 2026-11-30：副本必须尺寸与真身一致才算数（H 上 11-19 只有 2.2G 冒充 129G）
+        e["solid"] = {l for l in e["locs"] if not l.endswith("q")
+                      and e.get("locs_size", {}).get(l, 0) == e["size"]}
         e["copies"] = len(e["solid"])
         e["cold"] = bool(e["solid"] & COLD)
 
@@ -146,8 +151,7 @@ def main():
             rest = set(e["solid"]) - {loc}
             if n == newest:
                 plan["protected"].append(f"{loc}:{n} 最新档不删"); continue
-            h_only = len(rest) == 1 and rest == {"h"} and loc != "h"
-            if (len(rest) < 2 or not (rest & COLD)) and not h_only:
+            if len(rest) < 2 or not (rest & COLD):
                 plan["protected"].append(f"{loc}:{n} 删除后仅{len(rest)}份/冷档{bool(rest & COLD)}，受保护")
                 continue
             plan["deletes"].append({"loc": loc, "name": n, "size": e["size"],
@@ -167,8 +171,7 @@ def main():
                 if pct - extra * 100 * inv[n]["size"] / u.total < 85:
                     break
                 rest = set(inv[n]["solid"]) - {loc}
-                h_only = len(rest) == 1 and rest == {"h"} and loc != "h"
-                if n == newest or ((len(rest) < 2 or not (rest & COLD)) and not h_only):
+                if n == newest or (len(rest) < 2 or not (rest & COLD)):
                     continue
                 plan["deletes"].append({"loc": loc, "name": n, "size": inv[n]["size"],
                                         "why": f"水位{pct:.0f}%延伸", "rest": len(rest)})

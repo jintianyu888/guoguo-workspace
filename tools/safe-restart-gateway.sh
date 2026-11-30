@@ -7,6 +7,9 @@
 set -u
 export PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 W=/home/j/.openclaw/workspace
+# 2026-11-30 告警吞错整改（批次2）：notify 调用点不再 || true 吞错
+NOTIFY_STRICT=1
+. "$W/tools/lib-notify-strict.sh"
 LOG=$W/state/work/safe-restart.log
 LOCK=$W/state/work/.gateway-ctl.lock
 FLAG=$W/state/work/.safe-restart-running
@@ -87,7 +90,7 @@ OLD_PID=$(pid_of)
 log "体检: config=[$VAL] old_pid=${OLD_PID:-none} failed=[${FAIL:-无}]"
 if [ -n "$FAIL" ]; then
   log "前置体检不通过，放弃：$FAIL"
-  timeout 40 bash "$W/tools/notify.sh" --alert "SAFE-RESTART blocked: $FAIL (reason=$REASON)" >/dev/null 2>&1 || true
+  notify_strict alert "SAFE-RESTART blocked: $FAIL (reason=$REASON)" 40 || log "WARN 告警投递失败 rc=$?（见 state/work/notify-callsite-fail.jsonl）"
   res 4 blocked; exit 4
 fi
 if [ "$DRY" = "1" ]; then log "dry-run：不执行"; res 0 dryrun; exit 0; fi
@@ -124,9 +127,9 @@ if [ "$OK" = "0" ]; then
   log "ACCEPTANCE: $ACC"
   if [ "$ACCRC" -ne 0 ]; then
     log "WARN 四项验收未全绿 (rc=$ACCRC), 按不完整重启处理"
-    timeout 60 bash "$W/tools/notify.sh" --alert "GATEWAY-RESTARTED-BUT-ACCEPTANCE-NOT-GREEN ($REASON): $ACC" >/dev/null 2>&1 || true
+    notify_strict alert "GATEWAY-RESTARTED-BUT-ACCEPTANCE-NOT-GREEN ($REASON): $ACC" 60 || log "WARN 告警投递失败 rc=$?（见 state/work/notify-callsite-fail.jsonl）"
   else
-    timeout 40 bash "$W/tools/notify.sh" "GATEWAY-RESTARTED-OK ($REASON) 验收四项全绿" >/dev/null 2>&1 || true
+    NOTIFY_LENIENT=1 notify_strict say "GATEWAY-RESTARTED-OK ($REASON) 验收四项全绿" 40 || log "WARN 成功通告投递失败（不影响重启结论）rc=$?"
   fi
   # 记录本次实际停机耗时（供下次“预计耗时”中位数使用）
   if [ -n "${MAINT_START_EPOCH:-}" ]; then
@@ -137,6 +140,6 @@ if [ "$OK" = "0" ]; then
   res 0 ok; exit 0
 else
   log "FAIL 进程/HTTP 未恢复"
-  timeout 60 bash "$W/tools/notify.sh" --alert "GATEWAY-DOWN after restart: http://127.0.0.1:$PORT/health not 200; auto-start+doctor failed; log $LOG" >/dev/null 2>&1 || true
+  notify_strict alert "GATEWAY-DOWN after restart: http://127.0.0.1:$PORT/health not 200; auto-start+doctor failed; log $LOG" 60 || log "WARN 告警投递失败 rc=$?（见 state/work/notify-callsite-fail.jsonl）"
   res 3 fail; exit 3
 fi

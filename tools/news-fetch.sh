@@ -70,8 +70,10 @@ if w:
     except Exception:
         pass
 if w:
-    print("⛅ 天气（%s）：%s，%s~%s℃（实况%s℃ · 体感%s℃）" % (city, ZH.get(desc, desc) or "—", tmin, tmax, curt or "?", feel or "?"))
-    print("   湿度%s%% · 风%s km/h · 降雨概率%s%% · 紫外线%s · 日出%s 日落%s" % (hum, wind, rain, uv, sr, ss))
+    print("⛅ 天气（%s）：%s" % (city, ZH.get(desc, desc) or "—"))
+    print("温度：%s~%s℃ ｜ 当前%s℃ ｜ 体感%s℃" % (tmin, tmax, curt or "?", feel or "?"))
+    print("湿度%s%% ｜ 风%s km/h ｜ 降雨概率%s%% ｜ 紫外线%s" % (hum, wind, rain, uv))
+    print("日出%s ｜ 日落%s" % (sr, ss))
 else:
     try:
         simple = fetch("https://wttr.in/%s?format=3&lang=zh" % city, 12).decode("utf-8", "replace").strip()
@@ -125,8 +127,10 @@ try:
             if etmax - etmin >= 8: etips.append("昼夜温差%d℃，早晚加衣" % (etmax - etmin))
             if erain >= 40: etips.append("降雨概率%d%%，带伞" % erain)
             if ewind >= 30: etips.append("风力较大（%d km/h）" % ewind)
-            print("⛅ 天气（%s）：%s，%s~%s℃（实况%s℃ · 体感%s℃）" % (ecity, ZH.get(edesc, edesc) or "—", etmin, etmax, eclt or "?", efeel or "?"))
-            print("   湿度%s%% · 风%s km/h · 降雨概率%s%% · 紫外线%s · 日出%s 日落%s" % (ehum, ewind, erain, euv, esr, ess))
+            print("⛅ 天气（%s）：%s" % (ecity, ZH.get(edesc, edesc) or "—"))
+            print("温度：%s~%s℃ ｜ 当前%s℃ ｜ 体感%s℃" % (etmin, etmax, eclt or "?", efeel or "?"))
+            print("湿度%s%% ｜ 风%s km/h ｜ 降雨概率%s%% ｜ 紫外线%s" % (ehum, ewind, erain, euv))
+            print("日出%s ｜ 日落%s" % (esr, ess))
             print("🧥 穿衣（%s）：%s%s" % (ecity, ebase, ("；" + "；".join(etips)) if etips else ""))
         else:
             print("⛅ 天气（%s）：(天气源暂不可用，稍后重试)" % ecity)

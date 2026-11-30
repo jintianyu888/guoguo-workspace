@@ -6,6 +6,9 @@ set -u
 # 2026-11-21 修：systemd 环境里 PATH 不含 npm 全局 bin，导致 "openclaw --version" 读不到版本而中止
 export PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 WS=/home/j/.openclaw/workspace
+# 2026-11-30 告警吞错整改（批次2）
+NOTIFY_STRICT=1
+. "$WS/tools/lib-notify-strict.sh"
 OH=/home/j/.openclaw
 PORT=18789
 TS=$(date +%Y%m%d-%H%M%S)
@@ -44,7 +47,14 @@ waithealth(){ i=0; while [ $i -lt 100 ]; do health && return 0; sleep 3; i=$((i+
 
 rollback(){
   hr; say "↩ 回滚到 $CUR"
-  timeout 600 npm install -g "openclaw@$CUR" >/dev/null 2>&1; say "  装回旧版 rc=$? 版本=$(ver)"
+  # 2026-11-30：回滚安装 rc 进变量（原来 $? 取的是 say 之前的最后一条命令，仍可用但不可回查）
+  _rb_rc=0
+  timeout 600 npm install -g "openclaw@$CUR" >/dev/null 2>&1 || _rb_rc=$?
+  say "  装回旧版 rc=$_rb_rc 版本=$(ver)"
+  if [ "$_rb_rc" != "0" ]; then
+    say "  ⚠ 回滚安装失败 rc=$_rb_rc（可能仍在旧/新混装状态），下面继续尝试库还原+启动"
+    note rollback "install rc=$_rb_rc"
+  fi
   rm -f "$UPFLAG" "$WS/state/work/.watchdog-pause"
   systemctl --user stop openclaw-gateway >/dev/null 2>&1; sleep 6
   python3 - "$BK" $DBLIST <<'PY'
@@ -175,7 +185,7 @@ if [ -n "$OFFD" ]; then
   fi
 else
   say "  ⚠ 无异盘可写，仅本盘快照（$BK）"
-  timeout 60 bash "$WS/tools/notify.sh" --alert "【升级】未找到可挂载异盘，升级快照仅存本盘 $BK" >/dev/null 2>&1 || true
+  notify_strict alert "【升级】未找到可挂载异盘，升级快照仅存本盘 $BK" 60 || say "  ⚠ 告警投递失败（state/work/notify-callsite-fail.jsonl），升级继续"
 fi
 note snapshot "$BK"
 
@@ -190,7 +200,8 @@ note install "start $TGT"
 # 2026-11-21 修：官方 openclaw update 在本机会因 doctor-failed 中止（10s SQLite 探针），改用 npm 直装
 PIN_TGT=$TGT
 timeout 1200 npm install -g "openclaw@$PIN_TGT" 2>&1 | tail -15
-INST_RC=$?
+# 2026-11-30 修：管道后 $? 是 tail 的 rc（恒 0），取 PIPESTATUS[0] 才是 npm 的真 rc
+INST_RC=${PIPESTATUS[0]}
 INSTALLED=$(ver)
 say "  npm 直装 rc=$INST_RC 装后版本=$INSTALLED"
 [ "$INSTALLED" = "$PIN_TGT" ] || die "安装失败：期望 $PIN_TGT 实际 $INSTALLED"
@@ -282,7 +293,8 @@ if [ -f "$WS/state/work/pending-backup-push" ]; then
   systemd-run --user --unit="backup-push-after-upgrade-$(date +%H%M%S)" --collect --property=TimeoutStartSec=infinity --setenv=PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin bash "$WS/tools/backup-push-latest.sh" >/dev/null 2>&1 || say "  （推送提交失败，稍后手动点「推送」）"
 fi
 
-if [ "$MODE" = upgrade ]; then timeout 60 bash "$WS/tools/notify.sh" "OpenClaw 升级完成：$CUR → $(ver)；自检 $SC2；对齐 rc=$SARC；报告 state/work/upgrade-report-$TSTAMP.md" >/dev/null 2>&1 || say "  （飞书通知失败，不影响升级）"; fi
+# 2026-11-30：完成通告走 lenient（失败不回退升级结论，但写调用点账并可回查）
+if [ "$MODE" = upgrade ]; then NOTIFY_LENIENT=1 notify_strict say "OpenClaw 升级完成：$CUR → $(ver)；自检 $SC2；对齐 rc=$SARC；报告 state/work/upgrade-report-$TSTAMP.md" 60 || say "  （飞书通知失败 rc=$?，不影响升级；账 state/work/notify-callsite-fail.jsonl）"; fi
 note postcheck "selfcheck=$SC2 schedule_rc=$SARC"
 }
 

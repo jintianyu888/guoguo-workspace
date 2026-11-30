@@ -5,7 +5,11 @@
 set -uo pipefail
 export PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 WS=/home/j/.openclaw/workspace
+# 2026-11-30 告警吞错整改（批次2）
+NOTIFY_STRICT=1
+. "$WS/tools/lib-notify-strict.sh"
 STATE=/home/j/.openclaw
+RC=0; NTFAIL=0
 LOG=$WS/state/work/upgrade-panel.log
 FLAG=$WS/state/work/.upgrade-running
 PAUSE=$WS/state/work/.watchdog-pause
@@ -23,7 +27,8 @@ done
 FROM=$(openclaw --version 2>/dev/null | awk '{print $2}')
 [ -z "$TGT" ] && TGT=$(timeout 60 npm view openclaw version 2>/dev/null | tail -1)
 say(){ echo "[$(date "+%F %T")] $*" | tee -a "$LOG"; }
-nt(){ timeout 60 bash "$WS/tools/notify.sh" "$1" >/dev/null 2>&1 || true; }
+# 2026-11-30：通知失败不再吞；成功通告类走 lenient（通知失败不改升级结论，但必须留痕）
+nt(){ local rc=0; NOTIFY_LENIENT=1 notify_strict say "$1" 60 || rc=$?; if [ "$rc" != 0 ]; then NTFAIL=$((NTFAIL+1)); say "  ⚠ 飞书通知失败 rc=$rc（state/work/notify-callsite-fail.jsonl）"; fi; }
 fail(){ say "✗ $*"; nt "❌ 升级中止：$*"; exit 1; }
 
 want_watchdog=0
@@ -106,6 +111,15 @@ say "已暂停看门狗，停止网关"
 systemctl --user stop openclaw-gateway.service >/dev/null 2>&1
 for i in $(seq 1 30); do pgrep -af "openclaw-gateway" >/dev/null || break; sleep 2; done
 pgrep -af "openclaw-gateway" >/dev/null && { systemctl --user start openclaw-gateway >/dev/null 2>&1; fail "网关未能在 60s 内停止"; }
+# 2026-11-30：stop 之后补 is-active 复验（pgrep 只看进程，不管 systemd 重启竞争）
+if systemctl --user is-active --quiet openclaw-gateway.service; then
+  systemctl --user stop openclaw-gateway.service >/dev/null 2>&1 || true
+  sleep 3
+  if systemctl --user is-active --quiet openclaw-gateway.service; then
+    systemctl --user start openclaw-gateway >/dev/null 2>&1 || true
+    fail "网关服务仍为 active（stop 未生效），拒绝继续升级"
+  fi
+fi
 
 # ---------- 4) 安装 ----------
 say "npm i -g openclaw@$TGT ..."
@@ -201,7 +215,10 @@ SC=$(timeout 120 bash "$WS/tools/stability-check.sh" 2>/dev/null | grep -E "^结
 say "稳定自检：${SC:-未取到}"
 PUC=$(bash "$WS/tools/post-upgrade-check.sh" 2>&1 | tail -1)
 say "兼容自检：${PUC:-未取到}"
-REVC=$(bash "$WS/tools/version-reconcile.sh" >/dev/null 2>&1; echo ok); say "两端版本对账：$REVC"
+# 2026-11-30：原来 `; echo ok` 把对账失败洗成 ok（假绿），改为真看 rc
+VRRC=0
+bash "$WS/tools/version-reconcile.sh" >/dev/null 2>&1 || VRRC=$?
+if [ "$VRRC" = "0" ]; then say "两端版本对账：ok"; else say "两端版本对账失败 rc=$VRRC（见 state/work/version-drift.json）"; RC=1; fi
 # 2026-11-21 主公令：每次升级都落运行记录；技能若没跟上当天日期就写待更新提醒
 RUNS=/home/j/.openclaw/shared-skills/openclaw-upgrade/references/runs.md
 mkdir -p "$(dirname "$RUNS")" 2>/dev/null || true
@@ -240,4 +257,5 @@ fi
 
 say "===== 升级结束 ====="
 nt "✅ A 机升级完成：$FROM → $NEW（health=200）｜$BRES"
-exit 0
+[ "$NTFAIL" -gt 0 ] && say "  ⚠ 本次 $NTFAIL 条飞书通知投递失败（不影响升级结果，账在 state/work/notify-callsite-fail.jsonl）"
+exit $RC

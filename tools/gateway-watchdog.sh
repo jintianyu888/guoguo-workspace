@@ -4,6 +4,9 @@
 set -u
 export PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 W=/home/j/.openclaw/workspace
+# 2026-11-30 告警吞错整改（批次2）：notify 调用点不再 || true 吞错
+NOTIFY_STRICT=1
+. "$W/tools/lib-notify-strict.sh"
 STATE=$W/state/work/gateway-watchdog.state
 LOG=$W/state/work/gateway-watchdog.log
 LOCK=$W/state/work/.gateway-ctl.lock
@@ -109,7 +112,7 @@ if [ "$TRY" -ge "$MAXTRY" ]; then
   if [ "${ALARMED:-0}" = "1" ]; then log "达上限（本窗口已告警过，静默）"; exit 3; fi
   log "达上限，停手告警"
   echo "$FIRST $TRY $BOOTID 1 $FAILSEQ $UMGEN" > "$STATE"
-  timeout 60 bash "$W/tools/notify.sh" --alert "GATEWAY-DOWN: watchdog $MAXTRY attempts/30min still down; last safe-restart rc=${PREVRC:-none} (${PREVAGE}s ago); manual fix needed. log $LOG" >/dev/null 2>&1 || true
+  notify_strict alert "GATEWAY-DOWN: watchdog $MAXTRY attempts/30min still down; last safe-restart rc=${PREVRC:-none} (${PREVAGE}s ago); manual fix needed. log $LOG" 60 || log "WARN 告警投递失败 rc=$?（见 state/work/notify-callsite-fail.jsonl）"
   exit 3
 fi
 # 上一次安全重启已失败 -> 先做一次 doctor 自修复（网关进程外执行）
@@ -135,17 +138,22 @@ if [ ! -f "$BRESET" ]; then
   if [ ! -f "$REPAIR_MARK" ]; then
     touch "$REPAIR_MARK" 2>/dev/null || true
     log "熔断触发：先尝试库自动修复"
-    bash "$W/tools/db-autorepair.sh" --apply >>"$LOG" 2>&1 || true
-    if bash "$W/tools/db-integrity-gate.sh" 2>/dev/null | tail -1 | grep -q GATE_PASS; then
-      log "库已自动修复，解除熔断并继续拉起"
-      timeout 60 bash "$W/tools/notify.sh" --alert "GATEWAY-DB-AUTOREPAIR: 库损坏已自动恢复（快照回滚），看门狗继续拉起" >/dev/null 2>&1 || true
+    # 2026-11-30 批次2：修复动作的 rc 不再吞掉——只有真修好才解除熔断
+    _rep_rc=0
+    bash "$W/tools/db-autorepair.sh" --apply >>"$LOG" 2>&1 || _rep_rc=$?
+    if [ "$_rep_rc" != "0" ]; then
+      log "db-autorepair rc=$_rep_rc（未修好），继续按熔断/重试处理"
+    fi
+    if [ "$_rep_rc" = "0" ] && bash "$W/tools/db-integrity-gate.sh" 2>/dev/null | tail -1 | grep -q GATE_PASS; then
+      log "库已自动修复（repair rc=0 + GATE_PASS），解除熔断并继续拉起"
+      notify_strict alert "GATEWAY-DB-AUTOREPAIR: 库损坏已自动恢复（快照回滚），看门狗继续拉起" 60 || log "WARN 告警投递失败 rc=$?"
       N78=0
     fi
   fi
   if [ "$N78" -ge 3 ]; then
     log "熔断：6 小时内 $N78 次 FATAL-78/坏库，停止自动拉起（人工处置后 touch $BRESET 解除）"
     if [ "$ALARMED" != "1" ]; then
-      timeout 60 bash "$W/tools/notify.sh" --alert "GATEWAY-FATAL-BREAKER: 6h 内 $N78 次 78/坏库，看门狗已停止自动拉起，需人工处置（详情 $LOG）" >/dev/null 2>&1 || true
+      notify_strict alert "GATEWAY-FATAL-BREAKER: 6h 内 $N78 次 78/坏库，看门狗已停止自动拉起，需人工处置（详情 $LOG）" 60 || log "WARN 告警投递失败 rc=$?"
       echo "$FIRST $TRY $BOOTID 1 $FAILSEQ $UMGEN" > "$STATE" 2>/dev/null || true
     fi
     exit 4
@@ -156,7 +164,7 @@ sleep 20
 if alive; then
   log "拉起成功"
   echo "$(date +%s) 0 $BOOTID 0 0 $UMGEN" > "$STATE"
-  timeout 40 bash "$W/tools/notify.sh" "GATEWAY-AUTO-RECOVERED: watchdog started gateway" >/dev/null 2>&1 || true
+  NOTIFY_LENIENT=1 notify_strict say "GATEWAY-AUTO-RECOVERED: watchdog started gateway" 40 || log "WARN 成功通告投递失败 rc=$?"
   exit 0
 fi
 log "本次未成功，等下一轮"

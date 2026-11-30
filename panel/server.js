@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const crypto = require('crypto');
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -1859,6 +1860,30 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('403 仅限本机/WSL 内部访问\n'); return;
   }
   const url = new URL(req.url, 'http://x');
+  // ===== v4.7.0 外网只读口令（2026-11-30 主公令：手机移动网络可看；无 token 一律 401） =====
+  const VIEW_TOKEN = process.env.INFOWIN_VIEW_TOKEN || '';
+  const _host = String(req.headers.host || '').toLowerCase();
+  const _loop = _host.startsWith('127.0.0.1') || _host.startsWith('localhost') || _host.startsWith('[::1]') || _host.startsWith('::1');
+  if (VIEW_TOKEN && !_loop) {
+    const ck = String(req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('ocview='));
+    const cval = ck ? decodeURIComponent(ck.slice(7)) : '';
+    const qk = url.searchParams.get('k') || '';
+    const eq = (a, b) => { try { return a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b)); } catch (e) { return false; } };
+    if (!eq(cval, VIEW_TOKEN)) {
+      if (!eq(qk, VIEW_TOKEN)) {
+        res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+        res.end('401 需要访问口令：在地址后加 ?k=<token>\n');
+        return;
+      }
+      res.setHeader('set-cookie', 'ocview=' + encodeURIComponent(VIEW_TOKEN) + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000');
+    }
+  }
+  // 外网/局域网只读：非本机请求一律拒绝写操作（2026-11-30 主公令：只读展示，不暴露写接口）
+  if (!_loop && String(req.method || 'GET').toUpperCase() !== 'GET' && String(req.method || '').toUpperCase() !== 'HEAD') {
+    res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('405 外网只读：写操作仅限本机\n');
+    return;
+  }
   if (url.pathname === '/api/lanip') {
     const ip = detectLanIp();
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });

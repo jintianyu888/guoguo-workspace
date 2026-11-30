@@ -133,7 +133,7 @@ for d in d e h x; do
     done < <(find "$B/_quarantine" -type f 2>/dev/null)
   fi
 
-  for td in "$B"/_trash-*; do
+  for td in "$B"/_trash-* "$B"/_trash; do
     [ -d "$td" ] || continue
     if [ "$(mtime_days "$td")" -ge "$TDAYS" ]; then
       while IFS= read -r f; do
@@ -161,6 +161,42 @@ for d in d e h x; do
 done
 
 say "本轮结果：$DEL_TOTAL 项，约 $((FREED_TOTAL/1073741824))G"
+
+# 2026-11-30 修：NAS 之前完全不在 GC 扫描范围（只扫 d/e/h/x），导致 258G 隔离区 + 135G 回收站永不回收
+NASB=/mnt/nas/archive/jinyu/openclaw-archives
+has_cold_and_other(){
+  local f="$1" base sz p n=0 cold=0
+  base=$(basename "$f"); sz=$(size_of "$f")
+  [ "$sz" -gt 0 ] || return 1
+  for p in /mnt/h/openclaw-backups /mnt/h/openclaw-backups/tier1 /mnt/h/openclaw-backups/tier2 /mnt/e/openclaw-backups /mnt/d/openclaw-backups /mnt/x/openclaw-backups "$NASB"; do
+    [ "$p/$base" != "$f" ] || continue
+    if [ -f "$p/$base" ] && [ "$(size_of "$p/$base")" = "$sz" ]; then
+      n=$((n+1)); case "$p" in /mnt/h/*) cold=1;; esac
+    fi
+  done
+  [ "$n" -ge 2 ] && [ "$cold" = "1" ]
+}
+if [ -d "$NASB" ]; then
+  if [ -d "$NASB/_trash" ]; then
+    while IFS= read -r f; do
+      [ "$(mtime_days "$f")" -ge 1 ] || continue
+      if has_dup "$f"; then
+        if [ "$APPLY" = "1" ]; then rm -f "$f" && { say "  删除NAS回收站 $f（同对象另有副本）"; FREED_TOTAL=$((FREED_TOTAL+$(size_of "$f"))); DEL_TOTAL=$((DEL_TOTAL+1)); };
+        else say "  [dry] 可删NAS回收站 $f（同对象另有副本）"; FREED_TOTAL=$((FREED_TOTAL+$(size_of "$f"))); DEL_TOTAL=$((DEL_TOTAL+1)); fi
+      else say "  保留NAS回收站 $f（别处无同尺寸副本）"; fi
+    done < <(find "$NASB/_trash" -type f 2>/dev/null)
+  fi
+  if [ -d "$NASB/_quarantine" ]; then
+    while IFS= read -r f; do
+      [ "$(mtime_days "$f")" -ge "$QDAYS" ] || continue
+      if has_cold_and_other "$f"; then
+        if [ "$APPLY" = "1" ]; then rm -f "$f" && { say "  删除NAS隔离 $f（H冷副本+另一份在场）"; FREED_TOTAL=$((FREED_TOTAL+$(size_of "$f"))); DEL_TOTAL=$((DEL_TOTAL+1)); };
+        else say "  [dry] 可删NAS隔离 $f（H冷副本+另一份在场）"; FREED_TOTAL=$((FREED_TOTAL+$(size_of "$f"))); DEL_TOTAL=$((DEL_TOTAL+1)); fi
+      else say "  保留NAS隔离 $f（缺 H 冷副本或不足两份，需人工）"; fi
+    done < <(find "$NASB/_quarantine" -type f 2>/dev/null)
+  fi
+fi
+
 printf "{\"ts\":\"%s\",\"apply\":%s,\"deleted\":%s,\"freed_bytes\":%s}\n" "$(date "+%F %T")" "$([ "$APPLY" = "1" ] && echo true || echo false)" "$DEL_TOTAL" "$FREED_TOTAL" >> "$LED"
 
 if [ "$FREED_TOTAL" -ge $((20*1024*1024*1024)) ] && [ "$APPLY" = "1" ]; then
