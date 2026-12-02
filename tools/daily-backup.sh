@@ -29,8 +29,16 @@ echo "[4/5] 生成全量归档(约 60 分钟)..." | tee -a "$LOG"
 # 凌晨冷缓存 + 网关 cgroup 节流下必然超线（实测暖缓存 6.9s）。只做预热，不做重试（三审结论：重试会把已知失败静默转成成功）。
 echo "[4/5-prewarm] 预热 SQLite 元数据缓存..." | tee -a "$LOG"
 find /home/j/.openclaw -xdev \( -name '*.db' -o -name '*.sqlite*' \) 2>/dev/null | head -2000 | xargs -r -n50 head -c 16 >/dev/null 2>&1 || true
-openclaw backup create --output "$OUT" --verify >>"$LOG" 2>&1
+# 2026-12-02 修：11.12 起 CLI 写盘会挂死在 plan 阶段(实测 --only-config 也挂)，加硬超时+tar兜底
+ARCH_BEFORE=$(ls -t "$OUT"/*.tar.gz 2>/dev/null | head -1)
+timeout 2400 openclaw backup create --output "$OUT" --verify >>"$LOG" 2>&1
 RC=$?
+ARCH_AFTER=$(ls -t "$OUT"/*.tar.gz 2>/dev/null | head -1)
+if [ "$RC" -ne 0 ] || [ -z "$ARCH_AFTER" ] || [ "$ARCH_AFTER" = "$ARCH_BEFORE" ]; then
+  echo "[4/5] CLI 未产出(rc=$RC)，转兜底 tar 归档" | tee -a "$LOG"
+  bash /home/j/.openclaw/workspace/tools/backup-tar-fallback.sh >>"$LOG" 2>&1
+  RC=$?
+fi
 F=$(ls -t "$OUT"/*.tar.gz 2>/dev/null | head -1)
 echo "[4/5] rc=$RC 归档=$(basename "$F" 2>/dev/null) 大小=$(du -h "$F" 2>/dev/null | cut -f1)" | tee -a "$LOG"
 # ① 2026-10-16 主公令：归档后【只记 名称+大小】（秒级，不拖慢备份）；哈希留到闲时任务算

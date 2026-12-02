@@ -42,6 +42,40 @@ echo "=== $(date '+%F %T')" >> "$LOG"
 check "$S/openclaw.sqlite"
 check /home/j/.openclaw/lcm.db
 check "$W/state/tasks/tasks.db"
+# ===== 2026-12-02 增：写探针（只读检查抓不到 "disk I/O error 只写不读" 的故障）=====
+echo "=== $(date '+%F %T') 写探针" >> "$LOG"
+WFAILED=0
+for f in "$S/openclaw.sqlite" /home/j/.openclaw/lcm.db "$W/state/tasks/tasks.db"; do
+  [ -f "$f" ] || continue
+  w=$(python3 - "$f" <<'PY' 2>&1
+import sqlite3,sys
+try:
+    db=sqlite3.connect(sys.argv[1],timeout=5)
+    db.execute("BEGIN IMMEDIATE"); db.execute("ROLLBACK"); db.close()
+    print("WOK")
+except Exception as e:
+    print("WFAIL "+str(e)[:110])
+PY
+)
+  echo "WRITE $(basename "$f") -> $w" >> "$LOG"
+  case "$w" in WFAIL*) WFAILED=1;; esac
+done
+if [ "$WFAILED" = "1" ]; then
+  bash "$W/tools/notify.sh" --alert "【DB写探针】网关数据库写入失败（disk I/O 类），需要重启网关自愈；详见 $LOG" >/dev/null 2>&1
+  echo "$(date '+%F %T')" >> "$W/state/work/db-write-fail.flag"
+  # 2026-12-02：连续 2 次（≈60 分钟）写失败 → 自动重启网关自愈；30 分钟节流防抖
+  n=$(grep -c . "$W/state/work/db-write-fail.flag" 2>/dev/null || echo 0)
+  last=$(stat -c %Y "$W/state/work/.db-write-restart" 2>/dev/null || echo 0)
+  now=$(date +%s)
+  if [ "$n" -ge 2 ] && [ $((now-last)) -ge 1800 ]; then
+    echo "$(date '+%F %T') auto-restart gateway (writefail=$n)" >> "$LOG"
+    touch "$W/state/work/.db-write-restart"
+    : > "$W/state/work/db-write-fail.flag"
+    systemctl --user restart openclaw-gateway >> "$LOG" 2>&1
+  fi
+  exit 1
+fi
+
 rm -rf "$TMP"
 if [ "$BAD" = "1" ]; then
   tail -8 "$LOG" > /tmp/sdb.txt
