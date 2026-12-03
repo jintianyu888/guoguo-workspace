@@ -1602,6 +1602,16 @@ body.hud .pc>.m.c-r>.top>.val{color:#ffffff!important}
   body.hud #ocTop,body.hud #ocIdle{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:2px!important;height:auto!important;min-height:30px!important;padding:4px 8px!important;white-space:normal!important}
   body.hud #ocTop>span,body.hud #ocIdle>span,body.hud #ocTop>div,body.hud #ocIdle>div{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;line-height:1.45!important;max-width:100%!important}
 }
+
+/* ===== v4.7.2 实况窗陈旧标记（纯蓝） ===== */
+.m{position:relative}
+.m.old::after{content:'旧';position:absolute;top:2px;right:3px;font-size:9px;line-height:1;color:#9fd4f5;background:rgba(20,60,90,.55);border-radius:3px;padding:1px 2px;pointer-events:none}
+
+.titem .twait{font-size:10px;color:#8fc7ea;background:transparent;border:1px dashed rgba(140,200,240,.45);border-radius:4px;padding:0 4px;margin-left:6px;white-space:nowrap}font-size:10px;color:#cfe9fb;background:rgba(30,90,130,.6);border:1px solid rgba(160,215,245,.5);border-radius:4px;padding:0 4px;margin-left:6px;white-space:nowrap}
+/* ===== v4.7.2 云端模型：采集时间/旧/已过期 徽标（纯蓝） ===== */
+.capb{font-size:10.5px;color:#8fc7ea;background:rgba(20,60,90,.5);border:1px solid rgba(120,190,235,.35);border-radius:4px;padding:0 4px;margin-left:5px;line-height:1.5;flex:0 0 auto}
+.capb.old{color:#cfe9fb;border-color:rgba(160,215,245,.55)}
+.capb.exp{color:#eaf7ff;border-color:rgba(190,230,255,.7);background:rgba(30,90,130,.55)}
 </style>
   <link rel="manifest" href="/manifest.webmanifest">
 </head>
@@ -2126,6 +2136,14 @@ function renderTodos(){
     var planHtml = dp ? '<span class="tplan" style="margin-left:auto;padding-left:8px;white-space:nowrap;font-size:11px;color:' + (overdue ? 'var(--accent-dim)' : '#49a5e9') + '">' + esc(dp.slice(5, 16)) + (etaTxt ? ' · ' + etaTxt : '') + (overdue ? (t.slip_reason ? '｜逾期：' + esc(String(t.slip_reason).slice(0, 24)) : '｜逾期·缺原因') : '') + '</span>' : '';
     var st = t.status === 'in_progress' ? 'doing' : (t.status === 'paused' ? 'paused' : 'open');
     var lbl = st === 'doing' ? '进行中' : (st === 'paused' ? '暂停' : '');
+    /* v4.7.3 冻结行标记：wait_user=1 显示「等主公」；其余暂停且 7 天无更新才标「久未更新」 */
+    var _upd = t.updated ? Date.parse(String(t.updated)) : 0;
+    var _days = _upd ? Math.floor((Date.now() - _upd) / 864e5) : null;
+    if (t.status === 'paused' && Number(t.wait_user) === 1) {
+      planHtml += '<span class="twait" title="等主公 · 已 ' + (_days != null ? _days + ' 天' : '未采集') + (t.updated ? '（更新于 ' + esc(String(t.updated).slice(0,10)) + '）' : '') + '">等主公</span>';
+    } else if (t.status === 'paused' && _days != null && _days >= 7) {
+      planHtml += '<span class="twarn" title="暂停且 7 天无更新 · 更新于 ' + _days + ' 天前">久未更新</span>';
+    }
     return '<div class="titem ' + st + '" title="' + esc(t.title) + '">' +
       '<span class="tdot ' + st + '"></span>' +
       '<span class="tno" title="' + esc(t.id || '') + '">' + (t.no != null ? '#' + t.no : '') + '</span>' +
@@ -2409,10 +2427,11 @@ function renderBalances(){
     snapshot: { dot:'y',   pill:'idle', text:'快照' },
     stale:    { dot:'y',   pill:'err',  text:'快照已过期' },
     exhausted:{ dot:'y',   pill:'err',  text:'额度用尽' },
+    expired:  { dot:'y',   pill:'err',  text:'已过期' },
     na:       { dot:'idle',pill:'idle', text:'不可查' },
     error:    { dot:'err', pill:'err',  text:'失败' }
   };
-  var TIER = { ok:0, snapshot:0, stale:0, na:1, exhausted:2, expired:2, error:2 };
+  var TIER = { ok:0, snapshot:0, stale:0, na:1, exhausted:2, error:2, expired:3 };
   list = list.map(function(b,i){ return { b:b, i:i }; }).sort(function(x,y){
     var tx = (TIER[x.b && x.b.status] != null) ? TIER[x.b.status] : 0;
     var ty = (TIER[y.b && y.b.status] != null) ? TIER[y.b.status] : 0;
@@ -2425,6 +2444,9 @@ function renderBalances(){
     var ageMin = isFinite(capMs) ? Math.max(0, (Date.now() - capMs) / 60000) : null;
     var ageTxt = (ageMin != null && ageMin >= 60) ? (' · ' + (ageMin >= 1440 ? Math.floor(ageMin / 1440) + '天' : Math.floor(ageMin / 60) + 'h')) : '';
     var capTitle = b.capturedAt ? ('；数据 ' + String(b.capturedAt).slice(5, 16).replace('T', ' ')) : '';
+    var capHM = '';
+    if (b.capturedAt) { var _cs = String(b.capturedAt).replace('T',' '); var _m = _cs.match(/(\d{2}:\d{2})/); if (_m) capHM = _m[1]; }
+    var staleBadge = (b.expired ? '<span class="capb exp">已过期</span>' : (b.stale ? '<span class="capb old">旧</span>' : (capHM ? '<span class="capb">'+capHM+'</span>' : '')));
     var val = '';
     var isPct = !!(b.unit && String(b.unit).indexOf('%') >= 0);
     var unitTxt = isPct ? '%' : (String(b.unit || b.currency || '').replace(/可用/g, '').trim());
@@ -2445,7 +2467,8 @@ function renderBalances(){
       ratePill(b.provider) +
       '<span class="bn">' + b.provider + '</span>' +
       '<span class="bu" title="' + buTip() + provRateTip(b.provider) + '">' + provUsageHTML(b.provider) + '</span>' +
-      '<span class="bl" title="' + lastTipLU(b.provider) + '"><span class="u1">上次</span><span class="u2">' + lastAgo(b.provider) + '</span></span>' +
+      '<span class="bl" title="' + lastTipLU(b.provider) + '"><span class="u1">上次</span><span class="u2">' + lastAgo(b.provider) + '</span></span>' + 
+      staleBadge +
       val +
       '<span class="bd" title="' + (b.detail || '') + '">' + (b.detail || '') + '</span>' +
       (priceBadge(b) || planBadge(b) || '<span class="pbadge"></span>') + (termBadge(b) || '<span class="tbadge"></span>') +
@@ -2842,9 +2865,9 @@ function renderPC(){
     label=(SLB[label]||String(label).replace(/\s+/g,'')).replace(/\s+/g,'');   /* v4.6.38 取消 slice(0,5) 静默截断 */
     if(label.length>4){ (window.__labelTooLong=window.__labelTooLong||[]).push(label); console.warn('[tile] label 超过 4 字：'+label); }
     var unit2=String(unit||'').replace(/\s+/g,'').replace('MHz','M').replace('GB/s','G/s').replace('MB/s','M/s').replace('KB/s','K/s');
-    var vtxt=String(val==null?'':val).replace(/\s+/g,'')+unit2;
+    if(val==null||val===''){val='—';} var vtxt=String(val).replace(/\s+/g,'')+unit2;
     var lv=vtxt.length>10?'3':(vtxt.length>7?'2':(vtxt.length>5?'1':'0'));
-    return '<div class="m" data-cls="'+(cls||'')+'" data-long="'+lv+'" style="--p:'+pv.toFixed(0)+'" title="'+esc(sub)+'"><div class="top"><span class="lbl">'+label+'</span>'+
+    return '<div class="m" data-at="'+(window.__tileAt||'')+'" data-cls="'+(cls||'')+'" data-long="'+lv+'" style="--p:'+pv.toFixed(0)+'" title="'+esc(sub)+'"><div class="top"><span class="lbl">'+label+'</span>'+
       '<span class="val">'+String(val==null?'':val).replace(/\s+/g,'')+'<small>'+unit2+'</small></span></div>'+
       histSVG(label, pct, cls)+
       '<div class="sub" title="'+esc(sub)+'">'+(subHTML||esc(sub))+'</div></div>';
@@ -2883,6 +2906,7 @@ function renderPC(){
   var actS = (STATE.activeSessions || []).length;
   var logN2 = (STATE.logs || []).length;
   var logOk2 = !!STATE.logAlive;
+  window.__tileAt = (d && d.fastAt) ? d.fastAt : '';
   el.innerHTML =
     mod('CPU', (d.cpu||0).toFixed(0), '%', d.cpu, (d.cpu>85?'r':(d.cpu>60?'y':'g')), (d.cores||'?')+' 线程 · '+cpuName) +
     mod('内存占用', (d.rssMB||0).toFixed(0), 'MB', Math.min(100, (d.rssMB||0)/160), (d.rssMB>3200?'r':(d.rssMB>2000?'y':'g')), '信息窗进程 RSS') +
@@ -2890,6 +2914,8 @@ function renderPC(){
     mod('GPU', (g.util||0).toFixed(0), '%', g.util, (g.util>85?'r':(g.util>60?'y':'g')), (g.name||'—')+' · 显存 '+(g.vramUsedGB||0)+'/'+(g.vramTotalGB||0)+' GB') +
     mod('内存', (d.memUsedGB||0).toFixed(1), 'GB', memPct, (memPct>85?'r':(memPct>70?'y':'')), '共 '+(d.memTotalGB||0)+' GB · 占用 '+memPct.toFixed(0)+'%') +
     (function(){
+      var _savedAt = window.__tileAt; window.__tileAt = (d.lhmAt || _savedAt);   /* v4.7.2 LHM 逐格时间戳 */
+      try {
       var ds = (((d.lhm || {}).disks) || []).filter(function(x){ return /S790|NM1090|SSD|NVMe/i.test(String(x.name||'')); });
       if (!ds.length) return mod('SSD 温度', '—', '', 0, '', '不可查：LHM 未运行或无硬盘温度传感器');
       function brand(n){ var s = String(n || ''); if (/Lexar|NM1090/i.test(s)) return '雷克沙'; if (/Fanxiang|S790/i.test(s)) return '梵想'; return s.split(' ')[0]; }
@@ -2898,12 +2924,15 @@ function renderPC(){
         if (t == null) return mod('SSD温', '—', '', 0, '', String(x.name) + ' · 不可查');
         return mod('SSD温', t, '°C', Math.min(100, t), (t > 80 ? 'r' : (t > 70 ? 'y' : 'g')), String(x.name) + ' · NVMe');
       }).join('');
+      } finally { window.__tileAt = _savedAt; }
     })() +
     mod('磁盘 IO', ((io.readMBs||0)+(io.writeMBs||0)).toFixed(1), 'MB/s', io.busyPct, (io.busyPct>80?'r':(io.busyPct>40?'y':'')), '读 '+(io.readMBs||0)+' / 写 '+(io.writeMBs||0)+' · 忙 '+(io.busyPct||0)+'%') +
     mod('网络吞吐', ((net.rxMBs||0)+(net.txMBs||0)).toFixed(2), 'MB/s', Math.min(100,((net.rxMBs||0)+(net.txMBs||0))/12.5*100), '', '↓'+(net.rxMBs||0)+' ↑'+(net.txMBs||0)+' MB/s') +
     mod('GPU 温度', (g.tempC!=null?g.tempC:'—'), '°C', g.tempC||0, (g.tempC>85?'r':(g.tempC>75?'y':'')), (g.powerW||0).toFixed(0)+'/'+(g.powerLimitW||0)+' W' + (sen.cpuTempC!=null?(' · CPU '+sen.cpuTempC+'°'):'') + ' · '+(g.clockMHz||0)+' MHz') +
     mod('提交内存', (d.commitUsedGB||0).toFixed(1), 'GB', cmPct, (cmPct>90?'r':(cmPct>75?'y':'')), '上限 '+(d.commitLimitGB||0)+' GB') +
     (function(){
+      var _savedAt2 = window.__tileAt; window.__tileAt = (d.lhmAt || _savedAt2);   /* v4.7.2 */
+      try {
       var f = (sen.fans && sen.fans.length) ? sen.fans[0] : null;
       var lh = d.lhm || {};
       var ct = (lh.cpuTempC != null) ? lh.cpuTempC : null;
@@ -2927,6 +2956,7 @@ function renderPC(){
         gTile = mod('GPU 风扇', '—', '', 0, '', '不可查：LHM 未运行或无 GPU 风扇传感器');
       }
       return tempTile + fanTile + gTile;
+      } finally { window.__tileAt = _savedAt2; }
     })() +
     mod('网络链路', (wifi.rate? (wifi.rate/1000).toFixed(1) : (d.linkGbps||0)), 'Gbps', 100, '', netSub) +
 
@@ -5514,6 +5544,17 @@ function segBadge(){
   }
   load(); setInterval(load, 600000);
 })();
+
+/* tileStaleTicker */
+setInterval(function(){
+  var now=Date.now();
+  var ns=document.querySelectorAll('.m[data-at]');
+  for(var i=0;i<ns.length;i++){
+    var a=Number(ns[i].getAttribute('data-at')||0);
+    if(!a){ continue; }
+    if(now-a>10000){ ns[i].classList.add('old'); } else { ns[i].classList.remove('old'); }
+  }
+}, 1000);
 </script>
 </body>
 </html>

@@ -76,8 +76,8 @@ for _mtry in 1 2; do
   say "模型链体检重试$_mtry rc=$MCRC"
 done
 if [ "$MCRC" -eq 1 ]; then
-  # 2026-11-17：只有 ollama/ 本地兜底模型悬空时降级为 WARN（本地模型是最后一档，坏了不该拦重启）
-  NONOLLAMA=$(printf '%s\n' "$MCOUT" | grep -E '配置引用不存在|本地模型未安装|SUSPENDED' | grep -v 'ollama/' | head -3)
+  # 2026-11-17/12-03：只有 ollama 本地兜底（ollama/、ollama-a/ 都算）悬空时降级为 WARN（本地模型是最后一档，坏了不该拦重启）
+  NONOLLAMA=$(printf '%s\n' "$MCOUT" | grep -E '配置引用不存在|本地模型未安装|SUSPENDED' | grep -v 'ollama' | head -3)
   if [ -z "$NONOLLAMA" ]; then
     say "模型链仅本地兜底引用异常（降级 WARN，不拦重启）"
     notify "【重启窗口】模型链仅本地兜底模型异常，按 WARN 继续：$(printf '%s' "$MCOUT" | grep -E 'ollama/' | head -2)"

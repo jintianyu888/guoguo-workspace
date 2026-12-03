@@ -56,7 +56,9 @@ try:
     live={m["name"] for m in tags.get("models",[])}
 except Exception as e:
     err=str(e)[:120]
-missing_local=[r for r in ollama_refs if live is not None and r.split("/",1)[1] not in live]
+def _live_has(n):
+    return n in live or (n+":latest") in live
+missing_local=[r for r in ollama_refs if live is not None and not _live_has(r.split("/",1)[1])]
 print("REFS",len(refs),"| DANGLING",len(dangling),"| OLLAMA",len(ollama_refs))
 for r in dangling: print("  FAIL 配置引用不存在:",r)
 if err:

@@ -13,6 +13,7 @@
   verify               一致性校验，异常返回非 0
 """
 import json, os, sys, time, subprocess, tempfile
+from datetime import datetime
 
 WS = "/home/j/.openclaw/workspace"
 E = os.path.join(WS, "state/model-econ")
@@ -39,6 +40,17 @@ def atomic(path, obj):
 
 def pct(v):
     return round(float(v), 2) if isinstance(v, (int, float)) else None
+
+def _ts(v):
+    """时间字段（字符串或 {at:...} 字典）→ datetime；失败 None。"""
+    if isinstance(v, dict):
+        v = v.get("at")
+    if not isinstance(v, str):
+        return None
+    try:
+        return datetime.fromisoformat(v.strip().replace("T", " ")[:19])
+    except Exception:
+        return None
 
 def build():
     prov, bal, quo, pol = load(PROV), load(BAL), load(QUO), load(POL)
@@ -68,6 +80,8 @@ def build():
         q = next((qv[x] for x in srcs if x in qv), {})
         kind = p.get("plan_kind") or ("payg" if n == "deepseek" else "subscription")
         month_blk = p.get("month") if isinstance(p.get("month"), dict) else {}
+        _p_at, _q_at = _ts(p.get("captured_at")), _ts(q.get("captured_at"))
+        _fresh_q = bool(_q_at and (not _p_at or _q_at > _p_at))
         money = None
         if kind == "payg":
             money = p.get("available") or b.get("balance") or b.get("available")
@@ -80,17 +94,17 @@ def build():
             "plan": {"name": p.get("plan") or b.get("plan") or q.get("plan") or q.get("plan_name") or "", "expire": p.get("plan_expire") or b.get("plan_expire") or q.get("plan_expire") or "", "days_left": q.get("days_left"),
                      "auto_renew": b.get("auto_renew")},
             "quota": {
-                "h5_pct": _pct(p.get("h5"), p.get("h5_pct") if p.get("h5_pct") is not None else b.get("h5_pct")),
-                "week_pct": _pct(p.get("week"), p.get("week_pct") if p.get("week_pct") is not None else b.get("week_pct")),
+                "h5_pct": (q.get("window_pct") if _fresh_q else _pct(p.get("h5"), p.get("h5_pct") if p.get("h5_pct") is not None else b.get("h5_pct"))),
+                "week_pct": (q.get("weekly_pct") if _fresh_q else _pct(p.get("week"), p.get("week_pct") if p.get("week_pct") is not None else b.get("week_pct"))),
                 "month_pct": _pct(month_blk, p.get("month_used_pct") if p.get("month_used_pct") is not None else (b.get("month_used_pct") if b.get("month_used_pct") is not None else q.get("month_used_pct"))),
                 "month_remaining_pct": _pct(None, q.get("month_remaining_pct") if q.get("month_remaining_pct") is not None else (b.get("month_remaining_pct") if b.get("month_remaining_pct") is not None else (q.get("values") or {}).get("month_pct"))),
-                "week_reset": (p.get("week") or {}).get("reset_at") if isinstance(p.get("week"), dict) else b.get("week_reset_at"),
-                "h5_reset": (p.get("h5") or {}).get("reset_at") if isinstance(p.get("h5"), dict) else b.get("h5_reset_at"),
+                "week_reset": (q.get("weekly_reset_at") if _fresh_q and q.get("weekly_reset_at") else ((p.get("week") or {}).get("reset_at") if isinstance(p.get("week"), dict) else b.get("week_reset_at"))),
+                "h5_reset": (q.get("window_reset_at") if _fresh_q and q.get("window_reset_at") else ((p.get("h5") or {}).get("reset_at") if isinstance(p.get("h5"), dict) else b.get("h5_reset_at"))),
             },
             "money_cny": money,
             "unit": "percent" if kind == "subscription" else "cny",
-            "status": p.get("status") or b.get("status") or "unknown",
-            "captured_at": p.get("captured_at") or b.get("captured_at") or q.get("captured_at"),
+            "status": ((q.get("status") if _fresh_q else None) or p.get("status") or b.get("status") or q.get("status") or "unknown"),
+            "captured_at": (q.get("captured_at") if _fresh_q and q.get("captured_at") else (p.get("captured_at") or b.get("captured_at") or q.get("captured_at"))),
             "source": "provider-state" if p else ("balances" if b else "quotas"),
         }
         out["providers"][n] = e

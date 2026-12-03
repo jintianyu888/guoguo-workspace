@@ -317,17 +317,30 @@ let FAST = null;
 function applyFast(d) {
   const hh = CACHE.host;
   if (!hh || !d) return;
-  if (d.lhm) hh.lhm = d.lhm;   /* CPU 温度 / 风扇（LHM） */
-  if (typeof d.cpu === 'number') hh.cpu = d.cpu;
-  if (d.memUsedGB) { hh.memUsedGB = d.memUsedGB; hh.memTotalGB = d.memTotalGB || hh.memTotalGB; }
-  if (d.commitUsedGB) { hh.commitUsedGB = d.commitUsedGB; hh.commitLimitGB = d.commitLimitGB || hh.commitLimitGB; }
-  if (d.readMBs != null) hh.diskIO = { readMBs: d.readMBs, writeMBs: d.writeMBs, busyPct: d.busyPct };
-  if (d.rxMBs != null) hh.netIO = { rxMBs: d.rxMBs, txMBs: d.txMBs };
-  if (d.procCount) hh.procCount = d.procCount;
-  if (d.uptimeSec) hh.uptimeSec = d.uptimeSec;
-  if (d.wslMemMB != null) { hh.wslMemMB = d.wslMemMB; hh.wslCpu = d.wslCpu || 0; }
-  if (d.gpu) hh.gpu = Object.assign({}, hh.gpu || {}, d.gpu);
-  hh.fastAt = d.t;
+  const nowT = (typeof d.t === 'number') ? d.t : Date.now();
+  /* v4.7.2 逐字段清零：字段消失就把旧值抹掉，避免"看着是实时，其实是上次的余数" */
+  const lhmUp = !!(d.lhm && d.lhm.up && d.lhm.cpuTempC != null);
+  if (lhmUp) {
+    hh.lhm = Object.assign({}, d.lhm);
+    hh.lhmAt = nowT;              /* 温度/风扇/SSD 温的采样时刻 */
+  } else {
+    hh.lhm = { up: false, err: ((d.lhm && d.lhm.err) || 'LHM 未运行'), cpuTempC: null, fans: [], disks: [] };
+    if (!hh.lhmAt) hh.lhmAt = 0;  /* 保留旧时刻 → 该格按 10s 规则标「旧」 */
+  }
+  if (typeof d.cpu === 'number') { hh.cpu = d.cpu; hh.cpuAt = nowT; } else { hh.cpu = null; }
+  if (typeof d.memUsedGB === 'number') { hh.memUsedGB = d.memUsedGB; hh.memTotalGB = d.memTotalGB || hh.memTotalGB; hh.memAt = nowT; }
+  else { hh.memUsedGB = null; }
+  if (typeof d.commitUsedGB === 'number') { hh.commitUsedGB = d.commitUsedGB; hh.commitLimitGB = d.commitLimitGB || hh.commitLimitGB; hh.commitAt = nowT; }
+  else { hh.commitUsedGB = null; }
+  if (d.readMBs != null) { hh.diskIO = { readMBs: d.readMBs, writeMBs: d.writeMBs, busyPct: d.busyPct }; hh.diskAt = nowT; }
+  else { hh.diskIO = null; }
+  if (d.rxMBs != null) { hh.netIO = { rxMBs: d.rxMBs, txMBs: d.txMBs }; hh.netAt = nowT; }
+  else { hh.netIO = null; }
+  if (typeof d.procCount === 'number') { hh.procCount = d.procCount; } else { hh.procCount = null; }
+  if (typeof d.uptimeSec === 'number') { hh.uptimeSec = d.uptimeSec; }
+  if (d.gpu && typeof d.gpu === 'object') { hh.gpu = Object.assign({}, hh.gpu || {}, d.gpu); hh.gpuAt = nowT; }
+  else { hh.gpu = null; }
+  hh.fastAt = nowT;
 }
 function mergeFast() {
   const d = readFast();
@@ -767,7 +780,44 @@ function markCloudOrder(list) {
   } catch (e) {}
   return list;
 }
-function addExtras(out) { return markCloudOrder(addOpenRouter(addQianwen(out))); }
+function normTs(v){
+  if (!v) return 0;
+  if (typeof v === 'number') return v;
+  var t = String(v).trim();
+  if (/^\d{13}$/.test(t)) return Number(t);
+  var d = Date.parse(t.replace(' ', 'T').replace(/\/+0800$/, '+08:00'));
+  return isFinite(d) ? d : 0;
+}
+function markFreshness(list){
+  var now = Date.now();
+  (list || []).forEach(function(r){
+    if (!r) return;
+    var cap = normTs(r.capturedAt || r.updatedAt);
+    r.capturedMs = cap;
+    r.ageHours = cap ? Math.round((now - cap) / 36e5 * 10) / 10 : null;
+    r.stale = !!(cap && now - cap > 24 * 36e5);
+    var exp = normTs(r.expires);
+    r.expiresMs = exp;
+    r.expired = !!(exp && exp < now);
+    if (r.expired) { r.status = 'expired'; if (!r.detail) r.detail = '套餐已过期'; }
+  });
+  // 分层：可用(新鲜且未过期) → 不可查(na) → 额度用尽 → 已过期 → 数据陈旧；同层内保持原顺序
+  var rank = function(r){
+    if (r.expired) return 3;
+    if (r.status === 'exhausted') return 2;
+    if (r.status === 'ok') return 0;
+    return 1;
+  };
+  var idx = new Map();
+  list.forEach(function(r, i){ idx.set(r, i); });
+  list.sort(function(a, b){
+    var ra = rank(a), rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    return (idx.get(a) || 0) - (idx.get(b) || 0);
+  });
+  return list;
+}
+function addExtras(out) { return markFreshness(markCloudOrder(addOpenRouter(addQianwen(out)))); }
 
 function addQianwen(out) {
   try {

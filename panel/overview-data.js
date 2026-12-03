@@ -1,11 +1,11 @@
 window.__GV={
- "generated_at": "2026-12-02 23:19:55",
+ "generated_at": "2026-12-03 23:13:55",
  "domains": {
   "服务": {
    "level": "ok",
    "headline": "网关正常",
    "details": [
-    "systemd=active pid=33222 NRestarts=0",
+    "systemd=active pid=1075331 NRestarts=0",
     "health HTTP=200",
     "DB 真实写探针=通过"
    ],
@@ -14,20 +14,20 @@ window.__GV={
   },
   "任务": {
    "level": "ok",
-   "headline": "逾期 2",
+   "headline": "逾期 1",
    "details": [
-    "未完成 2（等你 1）· 逾期 2",
-    "定时任务 24h 221 跑 9 败 = 95.9%"
+    "未完成 1（等你 0）· 逾期 1",
+    "定时任务 24h 453 跑 18 败 = 96.0%"
    ],
    "source": "tasks.db+cron_run_receipts",
    "name": "任务"
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥336.46",
+   "headline": "deepseek ¥330.1",
    "details": [
-    "deepseek 可用 336.46",
-    "快照 0.2 小时前",
+    "deepseek 可用 330.1",
+    "快照 0.1 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
    ],
@@ -36,14 +36,14 @@ window.__GV={
   },
   "存储": {
    "level": "warn",
-   "headline": "最紧 NAS 99%",
+   "headline": "最紧 E 76%",
    "details": [
-    "根盘 用 51%（余 495238536 KB）",
-    "D 用 55%（余 303711504 KB）",
-    "E 用 75%（余 1000834748 KB）",
-    "H 用 64%（余 1411079128 KB）",
-    "NAS 用 99%（余 90680452 KB）",
-    "最新归档 2026-11-30T01-01-45.500+08（2.9 天前）",
+    "根盘 用 49%（余 511302520 KB）",
+    "D 用 55%（余 299786396 KB）",
+    "E 用 76%（余 948211840 KB）",
+    "H 用 58%（余 1676768492 KB）",
+    "NAS 用 18%（余 4651023296 KB）",
+    "最新归档 2026-11-30T01-01-45.500+08（3.9 天前）",
     "归档偏旧"
    ],
    "source": "df+归档 mtime",
@@ -54,9 +54,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 20.0 小时前",
+    "NVR 日扫 日志 14.3 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 3.8 小时前",
+    "新闻 日志 3.9 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
@@ -66,7 +66,7 @@ window.__GV={
    "level": "ok",
    "headline": "模型链 OK",
    "details": [
-    "模型链体检 rc=0   PASS 本地模型引用全部在 B 机 tags 中",
+    "模型链体检 rc=0 MODELCHAIN_OK",
     "本地 ollama 代理 HTTP=200"
    ],
    "source": "modelchain-check+ollama",

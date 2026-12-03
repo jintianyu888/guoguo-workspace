@@ -87,6 +87,19 @@ def sec_sched():
     return {"jobs": n, "fingerprint": fp, "changed": changed, "overlap": ov}
 
 
+def sec_todo_audit():
+    p = os.path.join(W, "state/work/todo-audit.json")
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return "  待办审查：尚无记录（python3 tools/todo-audit.py）"
+    return "  待办审查 %s：未结 %d｜待关 %s｜验收失效 %s｜僵尸 %s" % (
+        (d.get("ts") or "")[5:16], d.get("open", 0),
+        ",".join(d.get("candidates") or []) or "无",
+        ",".join(d.get("broken_verify") or []) or "无",
+        ",".join(d.get("zombie_14d") or []) or "无")
+
+
 def sec_paused():
     out = run("python3 tools/tasks-db.py list")
     return [l.rstrip() for l in out.splitlines() if "[paused" in l]
@@ -132,6 +145,7 @@ def main():
     L.append("")
     L.append("五、待主公决策 %d 条" % len(paused))
     L += ["  " + p[:90] for p in paused[:5]]
+    L.append(sec_todo_audit())
     L.append("")
     L.append("六、开工前必查：python3 tools/exp.py <关键词> ｜ bash tools/skills-sync.sh")
     L.append("")
