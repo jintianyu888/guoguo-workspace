@@ -41,7 +41,7 @@ case "$ACT" in
     ok "放行：重叠 ${cur} 处（基线 ${base}，未增加）"
     ;;
   restart)
-    if pgrep -fa 'daily-backup|backup-run|nas-push' >/dev/null 2>&1; then die '备份正在运行，禁止重启'; fi
+    if pgrep -fa 'tools/[^ ]*(daily-backup|backup-run|nas-push)[^ ]*\.sh' 2>/dev/null | grep -v 'preflight.sh' >/dev/null; then die '备份正在运行，禁止重启'; fi
     hhmm=$(date +%H%M)
     if [ "$((10#$hhmm))" -ge 100 ] && [ "$((10#$hhmm))" -le 230 ]; then die '红区 01:00-02:30'; fi
     if [ "$((10#$hhmm))" -ge 400 ] && [ "$((10#$hhmm))" -le 605 ]; then die '静默窗 04:00-06:05'; fi

@@ -15,13 +15,13 @@ say() { echo "[$(date "+%F %T")] $*" >> "$LOG"; }
 alert() { say "ALERT $1"; bash $W/tools/notify.sh "$1" "$2" >/dev/null 2>&1 || true; }
 fail=0
 
-# 1 最新全量归档年龄（D 盘为准，>30h 视为断档）
-newest=$(ls -t $D/*.tar.gz 2>/dev/null | head -1)
-if [ -z "$newest" ]; then alert "备份断档：D 盘无归档" "openclaw-backups 目录为空，检查备份任务"; fail=1
+# 1 最新全量归档年龄（D/E/H/X/NAS 取全局最新，>30h 视为断档；2026-12-04 修 tar.gz-only 假告警）
+newest=$(find $D /mnt/e/openclaw-backups /mnt/h/openclaw-backups $X "$NAS" /home/j/Backups -maxdepth 1 \( -name '*.tar.gz' -o -name '*.tar.zst' \) -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+if [ -z "$newest" ]; then alert "备份断档：各盘位无归档" "openclaw-backups 目录为空，检查备份任务"; fail=1
 else age=$(( (now - $(stat -c %Y "$newest")) / 3600 )); say "最新归档 $(basename "$newest") ${age}h 前"; [ "$age" -gt 30 ] && { alert "备份断档：最新归档 ${age}h 前" "超过 30h 无新归档，检查 01:00 任务"; fail=1; }; fi
 
 # 2 暂存泄漏（tar.gz 超过 6h 未清）
-leak=$(find $STAGE -maxdepth 1 -name "*.tar.gz" -mmin +360 2>/dev/null | wc -l)
+leak=$(find $STAGE -maxdepth 1 -name "*.tar.*" -mmin +360 2>/dev/null | wc -l)
 [ "$leak" -gt 0 ] && { alert "暂存泄漏：$leak 个归档滞留 >6h" "backup-stage 未清理，vhdx 会被撑大"; fail=1; } || say "暂存无滞留"
 
 # 3 当日 NAS 副本（10:00 后检查；含 .part 视为未完成）
@@ -29,8 +29,8 @@ hh=$(date +%H)
 if [ "$hh" -ge 10 ]; then
   today=$(date +%Y-%m-%d)
   if mountpoint -q "$NAS_MOUNT" 2>/dev/null; then
-    done_n=$(ls $NAS/*"$today"*.tar.gz 2>/dev/null | wc -l)
-    part_n=$(ls $NAS/*"$today"*.tar.gz.part 2>/dev/null | wc -l)
+    done_n=$(ls $NAS/*"$today"*.tar.* 2>/dev/null | wc -l)
+    part_n=$(ls $NAS/*"$today"*.tar.*.part 2>/dev/null | wc -l)
     say "NAS 当日副本 完整=$done_n 残片=$part_n"
     [ "$done_n" -eq 0 ] && { alert "NAS 当日无完整副本" "今日归档未推到 NAS（残片 $part_n 个），检查 nas-push 日志"; fail=1; }
   else say "NAS 未挂载，跳过检查"; fi

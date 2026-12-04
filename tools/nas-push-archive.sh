@@ -70,11 +70,20 @@ if [ "$1" = "create" ]; then
   echo "=== $(date '+%F %T') 打包完成 $B ($S 字节)，开始整文件复制到 D ===" >> "$LOG"
 # 2026-11-05 22:35 主公令：第一份落 X 盘（本地最快，恢复读取优先）
 mkdir -p "$XD"
-if [ "$F" = "$XD/$B" ]; then echo "✅ 已在 X 盘(源即副本): $XD/$B" >> "$LOG"; elif cp -f "$F" "$XD/$B.part" && mv -f "$XD/$B.part" "$XD/$B"; then
-  XS=$(stat -c %s "$XD/$B" 2>/dev/null || echo 0)
-  if [ "$XS" = "$(stat -c %s "$F")" ]; then echo "✅ 已落 X 盘(第一份): $XD/$B ($XS 字节)" >> "$LOG";
-  else echo "❌ X 盘大小不符: $XS 与源不符" >> "$LOG"; exit 1; fi
-else echo "❌ 复制到 X 失败" >> "$LOG"; exit 1; fi
+# 2026-12-04 修：9p 上 133G 整文件 cp 必断（11-10/11-25/12-04 三次同签名）→ 改 rsync 续传+3 次重试，失败保留 .part
+XOK=0
+if [ "$F" = "$XD/$B" ]; then
+  echo "✅ 已在 X 盘(源即副本): $XD/$B" >> "$LOG"; XOK=1
+else
+  for _xr in 1 2 3; do
+    timeout 10800 rsync -a --partial --append-verify --inplace "$F" "$XD/$B.part" >>"$LOG" 2>&1
+    XS=$(stat -c %s "$XD/$B.part" 2>/dev/null || echo 0)
+    if [ "$XS" = "$S" ]; then mv -f "$XD/$B.part" "$XD/$B"; XOK=1; break; fi
+    echo "⚠️ X 复制第 $_xr 次未完成（$XS/$S），20s 后续传" >> "$LOG"; sleep 20
+  done
+fi
+if [ "$XOK" = "1" ]; then echo "✅ 已落 X 盘(第一份): $XD/$B" >> "$LOG";
+else echo "❌ 复制到 X 失败（.part 已保留，次日续传；不再阻断 D/NAS/E/H）" >> "$LOG"; fi
   # 2026-11-05 22:46 主公令：X 为第一层，D 降为次级；空间不足只告警不阻断后续推送
   DNEED=$((S/1024 + 2097152))
   DFREE=$(df -Pk /mnt/d 2>/dev/null | sed -n 2p | tr -s " " | cut -d" " -f4)

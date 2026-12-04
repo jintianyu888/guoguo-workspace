@@ -52,8 +52,11 @@ elif [ "$BAD_RC" -eq 0 ]; then
   rm -f "$ST/backup-bad.last" "$ST/backup-bad.ts"
 fi
 # ② 全量备份超期
-# 2026-09-30: 全量归档落点已迁到 /mnt/d/openclaw-backups，取两处最新一份判定，避免旧落点造成的假告警
-ARCH=$(ls -t /mnt/d/openclaw-backups/*.tar.gz /home/j/Backups/*.tar.gz 2>/dev/null | head -1)
+# 2026-12-04: 落点 D/E/H/X/NAS 多盘位、格式 tar.gz|tar.zst，find 取全局最新一份判定
+# （旧 ls 只扫 D 盘 .tar.gz，致 95h 假告警；缺盘位时 find 静默跳过，属容错设计）
+. "$W/tools/nas-config.sh" 2>/dev/null || true
+NASARC=${NAS_ARCHIVES:-/mnt/nas/archive/jinyu/openclaw-archives}
+ARCH=$(find /mnt/d/openclaw-backups /mnt/e/openclaw-backups /mnt/h/openclaw-backups /mnt/x/openclaw-backups "$NASARC" /home/j/Backups -maxdepth 1 \( -name '*.tar.gz' -o -name '*.tar.zst' \) -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
 if [ -n "$ARCH" ]; then
   AGE=$(( (NOW - $(stat -c %Y "$ARCH")) / 3600 ))
   [ "$AGE" -gt 30 ] && { add "🔴 最近一次完整备份已 ${AGE} 小时没更新（正常应 24 小时内）"; RED=1; }

@@ -14,6 +14,16 @@ D = os.path.join(WS, "state/advice")
 DB = "/home/j/.openclaw/state/openclaw.sqlite"
 os.makedirs(D, exist_ok=True)
 
+def _policy_glm():
+    """模型以 state/model/policy.json 的 advisor.glm 为准（2026-12-04 主公令：审核位用 GLM 顶级旗舰）"""
+    try:
+        import json as _j
+        d=_j.load(open("/home/j/.openclaw/workspace/state/model/policy.json",encoding="utf-8"))
+        return (d.get("advisor") or {}).get("glm") or "glm-5.4"
+    except Exception:
+        return "glm-5.4"
+
+
 PROFILES = {
     "qwen": {
         "label": "顾问·千问",
@@ -29,7 +39,7 @@ PROFILES = {
         "label": "顾问·智谱",
         "kind": "openai",
         "url": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
-        "model": "glm-5.3",
+        "model": _policy_glm(),
         "secret": "ZHIPU_API_KEY",
         "max_tokens": 2000,
         "cap": 12,

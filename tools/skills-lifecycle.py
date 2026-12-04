@@ -143,7 +143,7 @@ def cmd_capture(since):
         for ts, cat, target, score in gaps[-40:]:
             f.write("- %s [%s] %s\n" % (ts, cat, target))
     print("近 %d 天成型成果 %d 条，疑似未沉淀 %d 条 → %s" % (since, len(items), len(gaps), QUEUE))
-    return 0 if not gaps else 1
+    return 0  # 2026-12-04：有发现不等于失败，勿让定时器判红（findings 写 capture-queue.md）
 
 
 def cmd_status():

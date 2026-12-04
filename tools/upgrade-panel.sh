@@ -215,6 +215,9 @@ SC=$(timeout 120 bash "$WS/tools/stability-check.sh" 2>/dev/null | grep -E "^结
 say "稳定自检：${SC:-未取到}"
 PUC=$(bash "$WS/tools/post-upgrade-check.sh" 2>&1 | tail -1)
 say "兼容自检：${PUC:-未取到}"
+# 2026-12-04 主公令：升级完必须产出「这版改了什么 / 对我们有什么影响」简报并推送
+CLRPT=$(python3 "$WS/tools/upgrade-changelog.py" 2>&1 | tail -1)
+say "变更简报：${CLRPT:-未取到}"
 # 2026-11-30：原来 `; echo ok` 把对账失败洗成 ok（假绿），改为真看 rc
 VRRC=0
 bash "$WS/tools/version-reconcile.sh" >/dev/null 2>&1 || VRRC=$?
@@ -229,7 +232,7 @@ if ! grep -q "updated: $(date +%F)" "$SK" 2>/dev/null; then
   mkdir -p "$WS/state/skills"
   echo "$(date '+%F %H:%M') 升级 $FROM→$NEW 已完成，openclaw-upgrade 技能未回写当天（须补案例+坑+version+1）" >> "$WS/state/skills/pending-upgrade-skill.txt"
 fi
-nt "✅ 升级完成：$FROM → $NEW（health=200，快照 $SNAP）${SC:+｜$SC}"
+nt "✅ 升级完成：$FROM → $NEW（health=200，快照 $SNAP）${SC:+｜$SC}${CLRPT:+｜$CLRPT}"
 # ---------- 8) B 机同步升级（2026-11-07 主公令） ----------
 # B 的 shell 通道只对 agent 开放（CLI 调 system.run 会被拒绝），因此由 agent turn 执行。
 BVER=""

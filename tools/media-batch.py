@@ -550,6 +550,104 @@ def cmd_selftest(a):
     return 0 if ok else 1
 
 
+def cmd_copy(a):
+    """把入站原件复制到归档目录（入站缓存会被清，原件不能只留在那里）。"""
+    import shutil
+    dst_dir = a.dst
+    os.makedirs(dst_dir, exist_ok=True)
+    out = []
+    for src in a.files:
+        if not os.path.exists(src):
+            out.append({"src": src, "error": "不存在"})
+            continue
+        dst = os.path.join(dst_dir, os.path.basename(src))
+        shutil.copy2(src, dst)
+        out.append({"src": src, "dst": dst, "bytes": os.path.getsize(dst)})
+    print(json.dumps(out, ensure_ascii=False, indent=1))
+    return 0 if all("error" not in x for x in out) else 1
+
+
+def _md_strip(line):
+    t = line.rstrip()
+    for mark in ("###### ", "##### ", "#### ", "### ", "## ", "# "):
+        if t.startswith(mark):
+            t = t[len(mark):]
+            break
+    t = t.replace("**", "")
+    if t.startswith("- "):
+        t = "· " + t[2:]
+    if t.startswith("> "):
+        t = t[2:]
+    return t
+
+
+def cmd_textpdf(a):
+    """文本/Markdown -> A4 PDF（CJK 字体渲染，复用 print-text.py 的排版器）。"""
+    import importlib.util, io as _io, shutil
+    src_py = "/home/j/openclaw-workspaces/print/tools/print-text.py"
+    if not os.path.exists(src_py):
+        print("找不到排版器 %s" % src_py, file=sys.stderr)
+        return 2
+    spec = importlib.util.spec_from_file_location("print_text", src_py)
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except Exception as e:  # noqa: BLE001
+        print("排版器加载失败: %s" % e, file=sys.stderr)
+        return 2
+
+    with open(a.src, encoding="utf-8", errors="replace") as f:
+        raw = f.read()
+    lines = raw.splitlines()
+    if a.title and lines and lines[0].lstrip().startswith("# "):
+        lines = lines[1:]        # 标题已单独渲染，避免重复
+    body = "\n".join(_md_strip(l) for l in lines).rstrip()
+
+    try:
+        pages = mod.render(body, a.dpi, a.paper, a.margin_mm, a.font_size,
+                           a.line_spacing, a.title, a.footer, mod.CJK_FONT, mod.LAT_FONT)
+    except SystemExit as e:
+        print("渲染失败: %s" % e, file=sys.stderr)
+        return 2
+    if not pages:
+        print("没有内容", file=sys.stderr)
+        return 2
+
+    tmpdir = os.path.join(STATE_DIR, "textpdf-%d" % os.getpid())
+    os.makedirs(tmpdir, exist_ok=True)
+    jpgs = []
+    try:
+        for i, img in enumerate(pages, 1):
+            fp = os.path.join(tmpdir, "p%04d.jpg" % i)
+            img.convert("RGB").save(fp, "JPEG", quality=88, optimize=True)
+            jpgs.append(fp)
+        saved = load()
+        ents = [{"path": jp, "ts_epoch": time.time() + i * 0.001, "w": 0, "h": 0}
+                for i, jp in enumerate(jpgs)]
+        save(ents)
+        buf = sys.stdout
+        cap = _io.StringIO()
+        sys.stdout = cap
+        try:
+            rc = cmd_merge(argparse.Namespace(out=a.out, paper=a.paper, keep=True))
+        finally:
+            sys.stdout = buf
+            save(saved)
+        try:
+            res = json.loads(cap.getvalue().strip() or "{}")
+        except Exception:  # noqa: BLE001
+            res = {"raw": cap.getvalue()[:200]}
+        res["pages_rendered"] = len(pages)
+        print(json.dumps(res, ensure_ascii=False))
+        return 0 if rc == 0 else rc
+    finally:
+        if getattr(a, "preview", None):
+            os.makedirs(a.preview, exist_ok=True)
+            for fp in jpgs:
+                shutil.copyfile(fp, os.path.join(a.preview, os.path.basename(fp)))
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quiet", type=float, default=5)
@@ -567,6 +665,22 @@ def main():
         sp.set_defaults(fn=cmd_add if name == "add" else cmd_gate)
     for name, fn in (("take", cmd_take), ("status", cmd_status), ("prune", cmd_prune)):
         sub.add_parser(name).set_defaults(fn=fn)
+    sp = sub.add_parser("textpdf")
+    sp.add_argument("src")
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--title")
+    sp.add_argument("--footer", default="第 {page} / {total} 页")
+    sp.add_argument("--dpi", type=int, default=300)
+    sp.add_argument("--paper", choices=["a4", "a3"], default="a4")
+    sp.add_argument("--margin-mm", type=float, default=18.0)
+    sp.add_argument("--font-size", type=float, default=13.0)
+    sp.add_argument("--line-spacing", type=float, default=1.5)
+    sp.add_argument("--preview", help="保留渲染页 JPEG 到该目录（校对用）")
+    sp.set_defaults(fn=cmd_textpdf)
+    sp = sub.add_parser("copy")
+    sp.add_argument("--dst", required=True)
+    sp.add_argument("files", nargs="+")
+    sp.set_defaults(fn=cmd_copy)
     sp = sub.add_parser("merge")
     sp.add_argument("--out")
     sp.add_argument("--paper", choices=["a4", "a3"], default="a4")

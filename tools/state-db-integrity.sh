@@ -48,23 +48,38 @@ WFAILED=0
 for f in "$S/openclaw.sqlite" /home/j/.openclaw/lcm.db "$W/state/tasks/tasks.db"; do
   [ -f "$f" ] || continue
   w=$(python3 - "$f" <<'PY' 2>&1
-import sqlite3,sys
-try:
-    db=sqlite3.connect(sys.argv[1],timeout=5)
-    db.execute("BEGIN IMMEDIATE"); db.execute("ROLLBACK"); db.close()
-    print("WOK")
-except Exception as e:
-    print("WFAIL "+str(e)[:110])
+import sqlite3,sys,time
+ok=False
+for i in range(3):
+    try:
+        db=sqlite3.connect(sys.argv[1],timeout=10)
+        db.execute("BEGIN IMMEDIATE"); db.execute("ROLLBACK"); db.close()
+        print("WOK"); ok=True; break
+    except Exception as e:
+        m=str(e).lower()
+        if ("locked" in m or "busy" in m) and i<2:
+            time.sleep(3); continue
+        if "locked" in m or "busy" in m:
+            print("WLOCK "+str(e)[:110])
+        else:
+            print("WFAIL "+str(e)[:110])
+        break
 PY
 )
   echo "WRITE $(basename "$f") -> $w" >> "$LOG"
-  case "$w" in WFAIL*) WFAILED=1;; esac
+  case "$w" in WFAIL*) WFAILED=1;; WLOCK*) WLOCKED=1;; esac
 done
+# 2026-12-04：SQLite "database is locked" 是瞬时锁竞争（state-backup/插件写），不等于库坏，不触发自愈重启
+if [ "$WFAILED" = "0" ] && [ "${WLOCKED:-0}" = "1" ]; then
+  echo "$(date '+%F %T') 写探针遇到瞬时锁（重试 3 次仍锁），按瞬时处理，不计失败" >> "$LOG"
+fi
 if [ "$WFAILED" = "1" ]; then
   bash "$W/tools/notify.sh" --alert "【DB写探针】网关数据库写入失败（disk I/O 类），需要重启网关自愈；详见 $LOG" >/dev/null 2>&1
   echo "$(date '+%F %T')" >> "$W/state/work/db-write-fail.flag"
   # 2026-12-02：连续 2 次（≈60 分钟）写失败 → 自动重启网关自愈；30 分钟节流防抖
-  n=$(grep -c . "$W/state/work/db-write-fail.flag" 2>/dev/null || echo 0)
+  # 只统计 45 分钟内的失败，过期记录自动作废（避免两次相隔一小时的偶发被凑成"连续"）
+  n=$(awk -v cut="$(date -d '-45 min' '+%F %T')" '$0 >= cut' "$W/state/work/db-write-fail.flag" 2>/dev/null | grep -c . || echo 0)
+  [ "${n:-0}" -eq 0 ] && : > "$W/state/work/db-write-fail.flag"
   last=$(stat -c %Y "$W/state/work/.db-write-restart" 2>/dev/null || echo 0)
   now=$(date +%s)
   if [ "$n" -ge 2 ] && [ $((now-last)) -ge 1800 ]; then
