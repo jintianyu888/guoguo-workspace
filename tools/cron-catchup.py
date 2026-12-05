@@ -137,7 +137,7 @@ def main():
             skipped += 1
             continue
         nxt = j.get("nextRunAtMs") or 0
-        if nxt and nxt < now.timestamp() * 1000:
+        if nxt and nxt < int(now.timestamp() * 1000):
             skipped += 1
             continue
         picked.append((jid, name, slot))
@@ -149,27 +149,34 @@ def main():
         say("=== catchup end (no run) ===")
         return 0
 
-    ran = []
+    ran, failed = [], []
     for jid, name, slot in picked:
         say("  → 补跑 %s（应跑 %s）" % (name, slot.strftime("%m-%d %H:%M")))
         if a.dry_run:
             continue
         say("run %s (%s)" % (name, jid))
-        rc, _ = sh(["openclaw", "cron", "run", jid], 120)
+        rc, _ = sh(["openclaw", "cron", "run", jid], 300)  # v1.1 口径：重活（自审/汇总）需 300s
         say("  rc=%d" % rc)
         if rc == 0:
             seen[jid] = now.timestamp()
             ran.append(name)
+        else:
+            failed.append(name)
 
     if not a.dry_run:
         try:
             json.dump(seen, open(SEEN, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception as e:
             say("⚠️ seen 写入失败：%s" % e)
-        if ran:
-            say("【漏档补跑】补跑 %d 个：%s；跳过 %d 个" % (len(ran), "、".join(ran), skipped))
-        else:
-            say("【漏档补跑】无成功补跑；跳过 %d 个" % skipped)
+        msg = "【漏档补跑】补跑 %d 个%s；跳过 %d 个" % (
+            len(ran), ("：" + "、".join(ran)) if ran else "", skipped)
+        if failed:
+            msg += "；失败：" + "、".join(failed)
+        say(msg)
+        try:  # v1.1 行为：结果推飞书，缺了等于补跑无人知
+            sh(["bash", os.path.join(W, "tools/notify.sh"), msg], 60)
+        except Exception as e:
+            say("⚠️ 通知失败：%s" % e)
     say("=== catchup end ===")
     return 0
 

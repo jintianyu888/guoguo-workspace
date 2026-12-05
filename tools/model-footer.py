@@ -23,6 +23,24 @@ def load(p):
         return {}
 
 
+def live_deepseek(max_age_min=30):
+    """balances.json 过旧时直采官方 API，避免页脚展示陈数（2026-12-05 主公发现两处余额不一致）。"""
+    import subprocess
+    try:
+        out = subprocess.run(['bash', '/home/j/.openclaw/workspace/tools/ds-balance.sh'],
+                             capture_output=True, text=True, timeout=40).stdout.strip()
+        if not out:
+            return None
+        head = out.splitlines()[0]
+        val = float(head.split('(')[0].replace('¥', '').strip())
+        stamp = ''
+        if '(' in head and ')' in head:
+            stamp = head.split('(')[1].split(')')[0].split('/')[-1].strip()[:16]
+        return {'value': val, 'stamp': stamp}
+    except Exception:
+        return None
+
+
 def vendor_of(m):
     s = (m or '').lower()
     for k, v in [('deepseek', 'deepseek'), ('qwen', 'qianwen'), ('qianwen', 'qianwen'),
