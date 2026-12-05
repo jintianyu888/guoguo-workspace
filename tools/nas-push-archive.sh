@@ -157,10 +157,15 @@ if [ "$1" = "push" ]; then
   ok=0; R=0
   if [ "${NP_FORCE_SSH:-0}" != "1" ]; then
     rm -f "$DEST/$B.part"
-    if cp -f "$F" "$DEST/$B.part" && mv -f "$DEST/$B.part" "$DEST/$B"; then
-      R=$(stat -c%s "$DEST/$B" 2>/dev/null)
-      [ "$S" = "$R" ] && ok=1
-    fi
+    # 2026-12-06 修：9p 读大文件会偶发 D 状态挂死（cp 无重试，03:00 就是这么失败的）→ 与 create 分支同法：rsync 续传 + 3 次重试
+    for i in 1 2 3; do
+      if timeout 10800 rsync -a --partial --append-verify --inplace "$F" "$DEST/$B.part" && mv -f "$DEST/$B.part" "$DEST/$B"; then
+        R=$(stat -c%s "$DEST/$B" 2>/dev/null)
+        if [ "$S" = "$R" ]; then ok=1; break; fi
+      fi
+      echo "⚠️ $(date '+%F %T') CIFS 第 $i 次失败，10s 后重试: $B" >> "$LOG"
+      sleep 10
+    done
     [ "$ok" = "1" ] || rm -f "$DEST/$B.part" 2>/dev/null
   fi
   if [ "$ok" != "1" ]; then
