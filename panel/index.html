@@ -4365,6 +4365,7 @@ renderClock();
     }catch(e){}
   };
   var rainRAF=0, rainEl=null, rainCv=null, rainCtx=null, rainCols=[], rainLast=0, rainDrain=false, rainDrainAt=0, rainSplash=[], rainBorn=[], rainFlash=[], rainFlashAt=0, rainSparks=[];
+  var rainFrames=0, rainGoneAt=0;   /* v4.74 wake metrics */
   function _rainTile(CW, CH, FS, L){
     var t=document.createElement('canvas'); t.width=CW; t.height=CH*L;
     var g=t.getContext('2d');
@@ -4476,6 +4477,7 @@ renderClock();
     }
     rainLast=performance.now();
     function frame(now){
+      rainFrames++;
       var dt=Math.min((now-rainLast)/1000,.1); rainLast=now;
       if(document.visibilityState==='hidden'){ rainRAF=requestAnimationFrame(frame); return; }
       var g=rainCtx, Hc=cv.height;
@@ -4541,7 +4543,22 @@ renderClock();
     if(rainRAF){ cancelAnimationFrame(rainRAF); rainRAF=0; }
     rainSparks=[]; rainFlash=[];
     if(rainEl){ rainEl.remove(); rainEl=null; rainCv=null; rainCtx=null; }
+    if(!rainGoneAt) rainGoneAt=performance.now();
   }
+  /* v4.74 唤醒快速收雨：取消逐帧排空（原来最长 6s），改为淡出 0.5s 后移除 */
+  function fadeRainOut(){
+    if(!rainEl){ if(!rainGoneAt) rainGoneAt=performance.now(); return; }
+    if(rainRAF){ cancelAnimationFrame(rainRAF); rainRAF=0; }
+    rainDrain=false;
+    var el=rainEl;
+    try{ el.style.transition='opacity .12s linear'; el.style.opacity='0'; }catch(e){}
+    setTimeout(function(){
+      try{ if(el&&el.parentNode) el.remove(); }catch(e){}
+      if(rainEl===el){ rainEl=null; rainCv=null; rainCtx=null; }
+      if(!rainGoneAt) rainGoneAt=performance.now();
+    },150);   /* v4.74 移除回点：淡出 .12s + 30ms 余量；软件渲染下也可能被推迟，真机约 150ms */
+  }
+  window.__wakeDbg={ rainFrames:function(){return rainFrames;}, rainGoneAt:function(){return rainGoneAt;} };
   function playWake(snap){
     var old=document.getElementById('wakefx'); if(old){ old.remove(); }
     if(flapRAF){ cancelAnimationFrame(flapRAF); flapRAF=0; }
@@ -4636,7 +4653,7 @@ renderClock();
     document.body.classList.toggle('dim3',n===3);
     if(n>=2) startRain(); else if(n===1) stopRain();   /* v4.61 回亮不再立刻拆雨，交给排空 */
     if(was>0 && n===0){
-      if(rainEl){ rainDrain=true; rainDrainAt=performance.now(); }   /* 有雨：停补新串，落完自收 */
+      if(rainEl){ fadeRainOut(); }   /* v4.74 wake: stop rAF + fade .5s */
       var _wfx=document.getElementById("wakefx"); if(_wfx) _wfx.remove();  /* v4.61 停用翻牌特效 */
     }
   }

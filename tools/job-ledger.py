@@ -185,7 +185,7 @@ def missed(hours=24, quiet=False):
     c = conn()
     now = time.time()
     grace = 2 * 3600
-    rows = c.execute("SELECT job_id,name,schedule FROM jobs WHERE enabled=1").fetchall()
+    rows = c.execute("SELECT job_id,name,schedule,updated FROM jobs WHERE enabled=1").fetchall()
     out = []
     ack=set()
     ap=os.path.join(WS,"state/work/job-miss-ack.jsonl")
@@ -196,10 +196,17 @@ def missed(hours=24, quiet=False):
             try: a=json.loads(ln)
             except Exception: continue
             ack.add((a.get("name",""), a.get("slot","")))
-    for jid, nm, sch in rows:
+    for jid, nm, sch, upd in rows:
         slot = prev_slot(sch, now - grace)
         if not slot:
             continue
+        # 2026-12-05：任务在应跑时刻之后才创建/改期，不算漏跑（新增 cron 会假红）
+        if upd:
+            try:
+                if time.mktime(time.strptime(upd[:19], "%Y-%m-%d %H:%M:%S")) > slot:
+                    continue
+            except Exception:
+                pass
         slot_s = time.strftime("%F %T", time.localtime(slot))
         cnt = c.execute("SELECT count(*) FROM runs WHERE job_id=? AND started>=?",
                         (jid, time.strftime("%F %T", time.localtime(slot - 5400)))).fetchone()[0]

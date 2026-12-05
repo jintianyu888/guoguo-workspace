@@ -83,7 +83,21 @@ fi
 CARGS="--since-minutes $SINCE --max 6"
 [ "${CATCHUP_DRY:-0}" = "1" ] && CARGS="$CARGS --dry-run"
 say "漏档补跑 since-minutes=$SINCE"
-timeout 900 python3 "$W/tools/cron-catchup.py" $CARGS >>"$LOG" 2>&1 || say "catchup rc=$?"
+# 2026-12-05 安全闸（v2）：只有「自报安全 + 真有排除实现」才允许开机补跑。
+#  ① 脚本里必须有字面量 SKIP-DANGER（作者声明已审查排除名单）
+#  ② 脚本里必须真有排除实现（def blocked / BLOCK 元组）
+#  ③ 必须支持 --since-minutes（boot-recover 传参，否则停机时长算错）
+# 任一不满足 → 跳过补跑（宁可不补，也不乱补），并写日志说明缺哪一条。
+CC="$W/tools/cron-catchup.py"
+if ! grep -q 'SKIP-DANGER' "$CC" 2>/dev/null; then
+  say "catchup 跳过：缺 SKIP-DANGER 安全声明"
+elif ! grep -Eq 'def blocked|BLOCK *=' "$CC" 2>/dev/null; then
+  say "catchup 跳过：缺排除实现（def blocked/BLOCK）"
+elif ! grep -q -- '--since-minutes' "$CC" 2>/dev/null; then
+  say "catchup 跳过：不支持 --since-minutes（停机时长会算错）"
+else
+  timeout 900 python3 "$CC" $CARGS >>"$LOG" 2>&1 || say "catchup rc=$?"
+fi
 
 # 7.8) 一次性开机任务（state/work/post-boot.sh，执行后自动归档）
 bash "$W/tools/post-boot-runner.sh" >>"$LOG" 2>&1 || say "post-boot-runner rc=$?"

@@ -140,6 +140,20 @@ case "$MSG" in
     esac;;
 esac
 
+# --- 2026-12-05 探活抖动降噪（主公 12-04 23:51 截图投诉刷屏）---
+# 现象：每次闪断成对推 [运维自救] 探活失败(第1次) + 已恢复；网关 PID 未变，实际没重启。
+# 根因：探活 10s 超时 < 事件循环 60-105s 卡顿 => 误判。
+# 处置：单次失败不推（真故障由 WSL 看门狗三连击推）；无对应失败的恢复也不推。留档 notify-queue.log。
+_SQ=/home/j/.openclaw/workspace/state/notify-queue.log
+case "$MSG" in
+  *运维自救*探活失败*)
+    echo "$(date '+%F %T') suppressed-selfheal-fail: ${MSG:0:90}" >> "$_SQ"; exit 0;;
+esac
+case "$MSG" in
+  *运维自救*已恢复*)
+    echo "$(date '+%F %T') suppressed-selfheal-recover: ${MSG:0:90}" >> "$_SQ"; exit 0;;
+esac
+
 # 2026-11-01: 干跑，只打印最终消息体不发（验证出处/归属格式用）
 if [ "${NOTIFY_DRYRUN:-0}" = "1" ]; then printf '%s\n' "$MSG"; exit 0; fi
 

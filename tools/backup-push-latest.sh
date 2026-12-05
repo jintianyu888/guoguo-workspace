@@ -1,8 +1,10 @@
 #!/bin/bash
-# backup-push-latest.sh —— 把 D 盘最新归档推到群晖 + 镜像 E/H，成功后清待推送标记
+# backup-push-latest.sh —— 把 X 盘最新归档推到群晖 + 镜像 E/H，成功后清待推送标记
+# 2026-12-05 修正：归档真实落盘在 /mnt/x（D 盘是旧路径，导致 #1078 类「推了错的目录」静默失败）
+# 2026-12-05 加固：推送前校验本地 sha256 sidecar，推送后校验远端哈希（不再只比大小）
 set -u
 W=/home/j/.openclaw/workspace
-OUT=/mnt/d/openclaw-backups
+OUT=/mnt/x/openclaw-backups
 LOG=$W/state/work/bk-run.log
 PENDING=$W/state/work/pending-backup-push
 . "$W/tools/nas-config.sh"
@@ -15,6 +17,24 @@ fi
 SRC="$OUT/$B"
 [ -f "$SRC" ] || { echo "=== $(date "+%F %T") 推送失败：$SRC 不存在 ===" >> "$LOG"; exit 1; }
 S=$(stat -c%s "$SRC")
+LSUM=""
+for _side in "$SRC.sha256" /mnt/x/openclaw-backups/$B.sha256 /mnt/d/openclaw-backups/$B.sha256 /mnt/e/openclaw-backups/$B.sha256 /mnt/h/openclaw-backups/$B.sha256; do
+  [ -f "$_side" ] || continue
+  _cand=$(grep -F "$B" "$_side" | head -1 | awk '{print $1}')
+  case "$_cand" in *[!0-9a-f]*|"") continue;; esac
+  [ ${#_cand} -eq 64 ] || continue
+  LSUM=$_cand; SIDESRC=$_side; break
+done
+if [ -n "$LSUM" ]; then
+  ASUM=$(sha256sum "$SRC" | awk '{print $1}')
+  if [ "$ASUM" != "$LSUM" ]; then
+    echo "=== $(date "+%F %T") 推送中止：本地归档哈希不符（sidecar=${LSUM:0:12}… 实际=${ASUM:0:12}…）===" >> "$LOG"
+    exit 1
+  fi
+  echo "=== $(date "+%F %T") 本地哈希校验通过 ${LSUM:0:12}… ===" >> "$LOG"
+else
+  echo "=== $(date "+%F %T") ⚠️ 无有效 sidecar，退化为仅大小校验 ===" >> "$LOG"
+fi
 echo "=== $(date "+%F %T") 开始推送 $B ($S 字节) ===" >> "$LOG"
 RC=0
 if nas_guard "$DEST"; then
@@ -24,7 +44,16 @@ if nas_guard "$DEST"; then
   else
     if cp -f "$SRC" "$DEST/$B.part" && mv -f "$DEST/$B.part" "$DEST/$B"; then
       R=$(stat -c%s "$DEST/$B" 2>/dev/null || echo 0)
-      if [ "$R" = "$S" ]; then echo "✅ 群晖: $B ($R)" >> "$LOG"; else echo "❌ 群晖大小不符 本地=$S 远端=$R" >> "$LOG"; RC=1; fi
+      RSUM=""
+      if [ -n "$LSUM" ] && [ "$R" = "$S" ]; then
+        RSUM=$(sha256sum "$DEST/$B" 2>/dev/null | awk '{print $1}')
+      fi
+      if [ "$R" = "$S" ] && { [ -z "$LSUM" ] || [ "$RSUM" = "$LSUM" ]; }; then
+        echo "✅ 群晖: $B ($R)${LSUM:+ sha256=${LSUM:0:12}… 已核}" >> "$LOG"
+      else
+        echo "❌ 群晖校验失败 本地=$S 远端=$R ${LSUM:+本地哈希=${LSUM:0:12}… 远端=${RSUM:0:12}…}" >> "$LOG"; RC=1
+        rm -f "$DEST/$B.part"
+      fi
     else
       echo "❌ 群晖复制失败" >> "$LOG"; RC=1
     fi

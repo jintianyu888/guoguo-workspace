@@ -4,15 +4,20 @@
 """
 import json, os, glob, datetime
 
-BASE = "/home/openclaw/.openclaw"
+BASE = "/home/j/.openclaw"
 WS = os.path.join(BASE, "workspace")
 STATE = os.path.join(WS, "state")
+# 管家工作区有两代布局：workspace-<id>（旧）与 /home/j/openclaw-workspaces/<id>（2026-09 起）
+WS_GLOBS = [os.path.join(BASE, "workspace-*"), "/home/j/openclaw-workspaces/*"]
 FIELDS = ["agent", "事项", "日期", "时间", "提醒节奏", "状态", "备注"]
 
 
 def load_items():
     rows = []
-    for p in [os.path.join(WS, "schedule-report.json")] + sorted(glob.glob(os.path.join(BASE, "workspace-*", "schedule-report.json"))):
+    paths = [os.path.join(WS, "schedule-report.json")]
+    for g in WS_GLOBS:
+        paths += sorted(glob.glob(os.path.join(g, "schedule-report.json")))
+    for p in paths:
         try:
             d = json.load(open(p, encoding="utf-8"))
         except Exception:
@@ -36,6 +41,13 @@ def main():
             continue
         seen.add(k); out.append(r)
     out.sort(key=lambda r: (str(r.get("日期") or "9999"), str(r.get("agent"))))
+
+    # 归一化：日期已过且仍标「待办」的，标「已过期」，避免污染每日简报（源文件不改）
+    today = datetime.date.today().isoformat()
+    for r in out:
+        d = str(r.get("日期") or "")[:10]
+        if d and d < today and str(r.get("状态") or "") in ("待办", "进行中"):
+            r["状态"] = "已过期"
 
     json.dump({"generated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                "count": len(out), "items": out},

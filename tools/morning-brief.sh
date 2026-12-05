@@ -3,6 +3,8 @@
 # 2026-10-18 改造：任务区改为调用 tasks-footer.py --brief（唯一数据源 state/tasks/tasks.json），
 # 已完成项不再重复播报；超过 14 天未更新的折叠为「陈旧待核实」只报计数。
 WS=/home/j/.openclaw/workspace
+# 2026-12-05：先聚合各管家日程上报，保证「日程」区读到当日最新（零 token，失败不阻断简报）
+python3 "$WS/tools/schedule-hub-sync.py" >/dev/null 2>&1 || true
 # GLM 评审加固：渲染失败降级为纯计数，绝不让简报断掉
 if ! python3 "$WS/tools/tasks-footer.py" --brief; then
   python3 - "$WS" <<'PYEOF'

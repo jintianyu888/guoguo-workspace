@@ -139,6 +139,9 @@ fi
   echo "=== $(date '+%F %T') 收尾：保留策略 ===" >> "$LOG"
   bash /home/j/.openclaw/workspace/tools/backup-retain.sh >> "$LOG" 2>&1
   echo "=== $(date '+%F %T') 完成，清理暂存 ===" >> "$LOG"
+  # 2026-12-05 修（洞#2）：夜间全量不含 workspace，单独小包快照脚本/文档/AGENTS（失败只告警）
+  bash /home/j/.openclaw/workspace/tools/backup-config-snapshot.sh >> "$LOG" 2>&1 \
+    || echo "$(date '+%F %T') ⚠️ 配置快照失败（不影响主备份链路）" >> "$LOG"
   rm -f "$STAGE"/*.tar.gz 2>/dev/null
 fi
 if [ "$1" = "push" ]; then
