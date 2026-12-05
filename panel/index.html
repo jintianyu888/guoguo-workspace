@@ -1258,10 +1258,12 @@ body.hud .hudbtn.hudfab{top:6px;right:12px;background:rgba(28,142,227,.24);borde
 body.hud .hudbtn{background:rgba(28,142,227,.22);border-color:#2793e4;color:#dbedfa;box-shadow:0 0 10px rgba(28,142,227,.35)}
 body.hud .num,body.hud .clock,body.hud #clock{text-shadow:0 0 8px rgba(28,142,227,.45)}
 /* v4.2 三级变暗：越久越暗（省电、防烧屏），一动鼠标立刻亮回来并播放唤醒特效 */
-body.hud .wrap{transition:filter 1.6s ease}
-body.hud.dim1 .wrap{filter:brightness(.80) saturate(.92)}   /* v4.6.15 无主题滤镜，变暗只剩亮度 */   /* v4.6.10 补回主题色相：原规则覆盖了 .wrap 的主题滤镜，变暗时颜色会跳 */
-body.hud.dim2 .wrap{filter:brightness(.68) saturate(.86)}   /* v4.6.10 补回主题色相：原规则覆盖了 .wrap 的主题滤镜，变暗时颜色会跳 */
-body.hud.dim3 .wrap{filter:brightness(.54) saturate(.80)}   /* v4.6.10 补回主题色相：原规则覆盖了 .wrap 的主题滤镜，变暗时颜色会跳 */
+/* v4.77 变暗改用合成层遮罩：不再给 .wrap 加 filter（filter 一变就整页重新光栅化，3440 软件渲染下要 ~500ms，就是"卡一下"的来源） */
+#dimveil{position:fixed;inset:0;z-index:68;pointer-events:none;background:#010d17;opacity:0;transition:opacity .5s ease}
+body.hud.dim1 #dimveil{opacity:.17}
+body.hud.dim2 #dimveil{opacity:.31}
+body.hud.dim3 #dimveil{opacity:.46}
+body.waking #dimveil{transition:opacity .3s ease !important}
 body.hud.dim1 #ocIdle{filter:brightness(.80) saturate(.92) !important}
 body.hud.dim2 #ocIdle{filter:brightness(.68) saturate(.86) !important}
 body.hud.dim3 #ocIdle{filter:brightness(.54) saturate(.80) !important}
@@ -1291,6 +1293,8 @@ body.waking .wrap{animation:none}  /* v4.10 整页 filter 动画太贵，去掉�
 body.waking .wrap, body.waking .wrap *{backdrop-filter:none !important;-webkit-backdrop-filter:none !important}
 body.waking .wrap *{animation-play-state:paused !important}
 body.waking .wrap{will-change:auto}
+body.waking *,body.waking .wrap *{transition:none !important}   /* v4.75 唤醒 500ms 内禁过渡，避免第二下卡顿 */
+body.notrans *,body.notrans .wrap *{transition:none !important}   /* v4.78 只关过渡，不碰 backdrop-filter/动画 */
 @keyframes wakePulse{0%{filter:brightness(1) saturate(1)}22%{filter:brightness(1.30) saturate(1.22)}60%{filter:brightness(1.08) saturate(1.06)}100%{filter:brightness(1) saturate(1)}}
 body.hud.hud-idle #hudcanvas{opacity:0}
 
@@ -1616,6 +1620,7 @@ body.hud .pc>.m.c-r>.top>.val{color:#ffffff!important}
   <link rel="manifest" href="/manifest.webmanifest">
 </head>
 <body class="hud">
+<div id="dimveil"></div>
 <canvas id="hudcanvas"></canvas>
 <div id="hudframe"></div>
 <!-- v3.9.170 主公 09:13 令：删除 GUOGUO/SYS/时间 整行 -->
@@ -4539,6 +4544,13 @@ renderClock();
   }
   window.__rainOn=function(){ startRain(); };
   window.__rainOff=function(){ try{ stopRain(); }catch(e){} };
+  /* v4.75 唤醒用：同步拆雨，与撤 dim 滤镜同帧完成，只触发一次全屏重绘 */
+  function hardRainStop(){
+    if(rainRAF){ cancelAnimationFrame(rainRAF); rainRAF=0; }
+    rainDrain=false; rainSparks=[]; rainFlash=[];
+    if(rainEl){ try{ rainEl.remove(); }catch(e){} rainEl=null; rainCv=null; rainCtx=null; }
+    if(!rainGoneAt) rainGoneAt=performance.now();
+  }
   function stopRain(){
     if(rainRAF){ cancelAnimationFrame(rainRAF); rainRAF=0; }
     rainSparks=[]; rainFlash=[];
@@ -4559,6 +4571,32 @@ renderClock();
     },150);   /* v4.74 移除回点：淡出 .12s + 30ms 余量；软件渲染下也可能被推迟，真机约 150ms */
   }
   window.__wakeDbg={ rainFrames:function(){return rainFrames;}, rainGoneAt:function(){return rainGoneAt;} };
+  /* v4.75 自检钩子：URL 带 #dim3&waketest 时自动进屏保→模拟唤醒，把测量写进 title/#waketest-out */
+  if(location.hash.indexOf('waketest')>=0){
+    setTimeout(function(){
+      var pre={rain:!!rainEl, stage:curStage, frames:rainFrames};
+      var t0=performance.now(), f0=rainFrames, gaps=[], last=t0;
+      function tick(now){ gaps.push({t:Math.round(now-t0), d:Math.round(now-last)}); last=now; if(now-t0<1500) requestAnimationFrame(tick); }
+      requestAnimationFrame(tick);
+      var _ts=performance.now();
+      window.dispatchEvent(new MouseEvent('mousemove',{bubbles:true}));
+      document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true}));
+      var _te=performance.now();
+      var _th0=performance.now(); void document.body.offsetHeight; var _th=performance.now();
+      var wakeMs=Math.round((_te-_ts)*10)/10, reflowMs=Math.round((_th-_th0)*10)/10;
+      setTimeout(function(){
+        var maxg=0, over=0, hits=[]; gaps.forEach(function(g){ if(g.d>maxg)maxg=g.d; if(g.d>50){ over++; hits.push(g.t+'+'+g.d); } });
+        var res={pre:pre, gone:Math.round((rainGoneAt||0)-t0), frames1s:rainFrames-f0, rainEl:!!rainEl, frameN:gaps.length, maxGap:maxg, gapsOver50:over, hits:hits, wakeMs:wakeMs, reflowMs:reflowMs};
+        document.title='WAKETEST '+JSON.stringify(res);
+        var d=document.createElement('div'); d.id='waketest-out'; d.textContent=JSON.stringify(res); document.body.appendChild(d);
+        var show=document.createElement('div');
+        show.style.cssText='position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:200000;background:#00131f;border:1px solid #2b7fb8;border-radius:10px;padding:12px 18px;color:#bfe4ff;font:600 20px/1.5 ui-monospace,Consolas,monospace;box-shadow:0 10px 30px rgba(0,0,0,.5)';
+        show.textContent='唤醒实测 '+JSON.stringify(res)+'（5 秒后消失，截图给果果）';
+        document.body.appendChild(show);
+        setTimeout(function(){ show.remove(); },5000);
+      },1500);
+    },1400);
+  }
   function playWake(snap){
     var old=document.getElementById('wakefx'); if(old){ old.remove(); }
     if(flapRAF){ cancelAnimationFrame(flapRAF); flapRAF=0; }
@@ -4648,13 +4686,19 @@ renderClock();
   function setStage(n){
     if(n===curStage) return;
     var was=curStage; curStage=n;
+    var _wake=(was>0 && n===0);
+    /* v4.75：唤醒时先用一帧完成"拆雨+撤滤镜"，避免两次全屏重绘（主公反馈卡两下） */
+    if(_wake){
+      document.body.classList.add('notrans');    /* v4.78 只禁过渡：不动 backdrop-filter，避免撤类时整页重绘 */
+      if(rainEl){ hardRainStop(); }              /* 立即移除，不做 opacity 过渡 */
+    }
     document.body.classList.toggle('dim1',n===1);
     document.body.classList.toggle('dim2',n===2);
     document.body.classList.toggle('dim3',n===3);
     if(n>=2) startRain(); else if(n===1) stopRain();   /* v4.61 回亮不再立刻拆雨，交给排空 */
-    if(was>0 && n===0){
-      if(rainEl){ fadeRainOut(); }   /* v4.74 wake: stop rAF + fade .5s */
+    if(_wake){
       var _wfx=document.getElementById("wakefx"); if(_wfx) _wfx.remove();  /* v4.61 停用翻牌特效 */
+      setTimeout(function(){ document.body.classList.remove('notrans'); }, 600);   /* v4.78 只撤过渡开关，撤类本身不触发重绘 */
     }
   }
   if(location.hash.indexOf('dim3')>=0){ setTimeout(function(){ lastAct=Date.now()-400000; setStage(3); },600); }   /* 自检：访问 #dim3 直接进最深档 */

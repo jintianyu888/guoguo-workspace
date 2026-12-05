@@ -110,6 +110,15 @@ def cmd_accept(a):
 
 def cmd_deliver(a):
     setstatus(a, "delivered", {"delivered_at": now(), "evidence": a.evidence})
+    # ADE 接线（2026-12-05）：有 worktree 且有 PR 仓库配置时，自动 pack + push 开 PR
+    import os, subprocess
+    W = "/home/j/.openclaw/workspace"
+    wt = "/home/j/.openclaw/worktrees/" + a.id
+    if os.path.isdir(wt) and os.path.exists(W + "/state/pr-queue/repo.json"):
+        for step in (["pack", a.id], ["push", a.id]):
+            r = subprocess.run(["python3", W + "/tools/pr-from-task.py"] + step,
+                               capture_output=True, text=True, timeout=300)
+            print((r.stdout or "").strip()[-300:])
 
 def cmd_verify(a):
     c = conn(); r = rows(c, "SELECT * FROM jobs WHERE id=?", (a.id,))

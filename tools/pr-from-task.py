@@ -17,7 +17,8 @@ STAGE = os.path.expanduser("~/.cache/oc-pr-stage")
 TOKF = os.path.expanduser("~/.openclaw/secrets-in/gh-token.txt")
 
 def sh(cmd, cwd=REPO, t=300):
-    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=t)
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_HTTP_VERSION="HTTP/1.1")
+    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, timeout=t, env=env)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 def token():
