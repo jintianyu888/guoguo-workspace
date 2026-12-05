@@ -101,6 +101,12 @@ def setstatus(a, st, extra=None):
 
 def cmd_accept(a):
     setstatus(a, "in_progress", {"accepted_at": now()})
+    # ADE: 可选给工单建隔离 worktree（--worktree）
+    if getattr(a, "worktree", False):
+        import subprocess
+        r = subprocess.run(["python3", "/home/j/.openclaw/workspace/tools/worktree-task.py", "new", a.id],
+                           capture_output=True, text=True, timeout=300)
+        print((r.stdout or "").strip()[-300:])
 
 def cmd_deliver(a):
     setstatus(a, "delivered", {"delivered_at": now(), "evidence": a.evidence})
@@ -158,7 +164,7 @@ def main():
     n.set_defaults(f=cmd_new)
     l = sp.add_parser("list"); l.add_argument("--owner"); l.add_argument("--open", action="store_true"); l.set_defaults(f=cmd_list)
     s = sp.add_parser("show"); s.add_argument("id"); s.set_defaults(f=cmd_show)
-    ac = sp.add_parser("accept"); ac.add_argument("id"); ac.set_defaults(f=cmd_accept)
+    ac = sp.add_parser("accept"); ac.add_argument("id"); ac.add_argument("--worktree", action="store_true"); ac.set_defaults(f=cmd_accept)
     d = sp.add_parser("deliver"); d.add_argument("id"); d.add_argument("--evidence", required=True); d.set_defaults(f=cmd_deliver)
     v = sp.add_parser("verify"); v.add_argument("id"); v.set_defaults(f=cmd_verify)
     rj = sp.add_parser("reject"); rj.add_argument("id"); rj.add_argument("--why", required=True); rj.set_defaults(f=cmd_reject)

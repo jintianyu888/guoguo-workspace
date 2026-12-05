@@ -2193,6 +2193,43 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  /* v4.7.5 ADE 代理图谱：管家 + 最近活动 + 在办工单 */
+  if (url.pathname === '/api/agent-graph' && req.method === 'GET') {
+    const cp3 = require('child_process');
+    cp3.execFile(OPENCLAW_BIN, ['sessions','--all-agents','--json','--limit','all'], {timeout: 60000, maxBuffer: 32*1024*1024, cwd: '/home/j'}, (e, so) => {
+      let sessions = [];
+      try { sessions = (JSON.parse(String(so||'{}')).sessions) || []; } catch (x) {}
+      const now = Date.now();
+      const agg = {};
+      for (const s of sessions) {
+        const p = String(s.key||'').split(':');
+        if (p[0] !== 'agent' || p.length < 3) continue;
+        const id = p[1];
+        agg[id] = agg[id] || { id, sessions: 0, last: 0 };
+        agg[id].sessions++;
+        if ((s.updatedAt||0) > agg[id].last) agg[id].last = s.updatedAt||0;
+      }
+      let tickets = [];
+      try {
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync('/home/j/.openclaw/workspace/state/ledger/dispatch.db', { readOnly: true });
+        tickets = db.prepare("select id, owner, title, status, due as due_at from jobs where status in ('assigned','accepted','delivered') order by id desc").all();
+        db.close();
+      } catch (x) {}
+      const byOwner = {};
+      for (const t of tickets) (byOwner[t.owner] = byOwner[t.owner] || []).push(t);
+      const agents = Object.keys(agg).sort().map(id => ({
+        id,
+        sessions: agg[id].sessions,
+        lastMs: agg[id].last,
+        idleMin: Math.round((now - agg[id].last)/60000),
+        tickets: byOwner[id] || []
+      }));
+      res.writeHead(200, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
+      res.end(JSON.stringify({ ok: true, at: new Date().toISOString(), agents, tickets }));
+    });
+    return;
+  }
   /* v4.6.46 面板 /new 真执行：调网关 sessions.reset（等价 /new），失败回退为复制 */
   if (url.pathname === '/api/agent-new' && req.method === 'POST') {
     let raw = '';
