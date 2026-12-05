@@ -60,8 +60,23 @@ def cmd_hash(a):
 def cmd_record(a):
     models = [x.strip() for x in a.models.split(",") if x.strip()]
     verdicts = [x.strip().upper() for x in a.verdicts.split(",") if x.strip()]
-    if len(models) < 2:
-        sys.exit("需要 >=2 个不同厂商模型")
+    # 2026-12-05 主公令：订阅侧只剩 GLM，暂时单审；仍须留回执，但标注 mode=single 并入审计
+    single_ok = False
+    try:
+        _pol = json.load(open(os.path.join(W, "state/model/policy.json"), encoding="utf-8"))
+        single_ok = str(_pol.get("review_mode", "")).startswith("single")
+    except Exception:
+        single_ok = False
+    if len(models) < 2 and not single_ok:
+        sys.exit("需要 >=2 个不同厂商模型（当前 policy.review_mode 未允许单审）")
+    if len(models) == 1 and single_ok:
+        print("WARN 单审模式：只有 %s 一份意见，跨厂商校验缺口已由主公 2026-12-05 批准" % models[0], file=sys.stderr)
+        try:
+            os.makedirs(os.path.join(W, "state/verify"), exist_ok=True)
+            with open(os.path.join(W, "state/verify/single-review.jsonl"), "a", encoding="utf-8") as _f:
+                _f.write(json.dumps({"ts": time.strftime("%F %T"), "task": a.task, "models": models, "verdicts": verdicts}, ensure_ascii=False) + "\n")
+        except Exception as _e:
+            print("单审审计写入失败：%s" % _e, file=sys.stderr)
     if len(set(models)) != len(models):
         sys.exit("评审模型重复，需不同厂商")
     if len(verdicts) != len(models):
@@ -72,7 +87,8 @@ def cmd_record(a):
     m = manifest()
     digest = hashlib.sha256(json.dumps(m, sort_keys=True).encode()).hexdigest()[:16]
     r = {"id": digest, "ts": time.strftime("%F %T"), "task": a.task,
-         "models": models, "verdicts": verdicts, "files": m}
+         "models": models, "verdicts": verdicts, "files": m,
+         "mode": "single" if len(models) == 1 else "dual"}
     p = os.path.join(REV, digest + ".json")
     with open(p, "w") as fh:
         json.dump(r, fh, ensure_ascii=False, indent=1)

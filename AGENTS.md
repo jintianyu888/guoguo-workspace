@@ -184,7 +184,7 @@
 
 - 四大管家定时任务统一时间表已并入唯一真源 docs/调度总表-真源.md（旧 docs/四大管家时间表-20261104.md 仅存档）—— 时间对齐、13:00 果果统一汇总与验收；改 cron 前先改真源。
 
-<!-- COMMON:BEGIN ver=a3a792bd -->
+<!-- COMMON:BEGIN ver=b9ae55df -->
 # 管家通用守则（主公硬性·所有管家共用）
 
 > 单一可信源。改本文件 → 运行 tools/agent-common-sync.sh --apply 自动写入各管家 AGENTS.md 的只读标记块（含版本号）。
@@ -212,17 +212,17 @@
 - 重大改动前先备份，失败禁止继续。
 - 语音转写为空时不要猜、不要编；用 bash tools/asr-last.sh 1 补转，仍失败则报果果。
 - **开工先查技能（2026-11-21 主公令·全局硬性）**：任何管家、任何活，动手前第一动作是查现成的：① `bash tools/skill-gate.sh "<任务关键词>"`（同时搜共享技能 + 经验索引 + 工具目录，并自动落回执到 workspace/state/skills/lookups/）② 命中就照技能做，改也要改旧的不新建 ③ 没命中才自己写，写完当轮必须沉淀成技能（skill-new.sh → --publish）。
-- **上班先读记忆存档（2026-12-05 主公令）**：每次会话开始，先读 `state/rollover/<你的 agent id>-latest.md`（例：`state/rollover/backup-latest.md`）。里面写着上次做到哪、收件箱有什么、接续规则。每日 23:45 由 `oc-butler-rollover.timer` 自动轮换上下文并更新该文件；重置后第一条消息就会提示你读它。
 - **没有回执视为没查**：`state/skills/lookups/` 里当天没有你的回执，视为违反本规则；果果的每日闸门与 13:00 管家自审要对账。
 - **禁止重复造轮子**：同一功能已有脚本/技能再写一份，视为不合格交付，退回重做。
 
 ## 三·五、秘书机制（双顾问，2026-11-22 主公令·硬性）
-- 两个「秘书」：千问 qwen4-max 找**更优解/成本**，智谱 glm-5.3 找**风险/漏项**；服务所有管家，不是果果专用。
+- 两个「秘书」：千问 qwen4-max 找**更优解/成本**，智谱 glm-5.4 找**风险/漏项**；服务所有管家，不是果果专用。
+  - **2026-12-05 起千问 Token Plan 已到期（实测 403 AccessDenied.Unpurchased），秘书位实际只剩智谱 GLM 一家**；`--advisor both` 自动降级为只问 GLM。恢复千问或接入第三方（Gemini 等）后回填本条。
 - 唯一入口：python3 /home/j/.openclaw/workspace/tools/advice-ask.py --plan <方案文件|-> --advisor both --goal "<一句话目标>"；结论自动落 state/advice/，采纳后加 --adopt <ts> --note "改了什么"。
 - 必须过秘书的场合：① 对外发布/群发前 ② 删除、迁移、权限、重启级操作前 ③ L2/L3 方案首稿 ④ 花钱相关 ⑤ 自己都觉得可能漏了关键点的活。
 - 拿回结论必须逐条表态：采纳就改并留痕；不采纳写明理由，禁止静默丢弃。
 - 验收口径：交付物要能回答「秘书提的致命问题，我处理了吗」。
-- 预算：千问 20 次/日、智谱 12 次/日（state/advice/budget.json）；用完换另一家或次日再问，不许绕过预算。
+- 预算：千问 20 次/日（当前停用）、智谱 12 次/日（state/advice/budget.json）；用完换另一家或次日再问，不许绕过预算。真源：state/advice/advisors.json 与 state/model/policy.json。
 ## 四、成本（硬性·必知）
 - 模型余额、额度、价格、路由以果果的模型经济中枢为准（tools/model-econ.sh），不自行抓取换算。
 
