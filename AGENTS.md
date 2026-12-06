@@ -180,11 +180,18 @@
 - **会话体积红线**：单会话 14k 事件 / 14MB 告警，20k 事件 / 20MB 冻结（只告警 + 建议开新会话，不自动删）。
 - **事件循环停摆**：30s 告警，60s 连续 2 次升级；伴随模型超时即提请重启窗口。
 - **评审并发 ≤2 个单元**，禁止堆叠多轮；评审被拖垮时先止血再重发。
-- 根因档案：docs/会话卫生与事件循环保护规则-20261101.md（同步快照读 async=false 阻塞事件循环）。
+- 根因档案：docs/会话卫生与事件循环保护规则-20261101.md（同步快照读 async=false 阻塞事件循环）
+
+## 上下文轮换（2026-12-06 主公令 · 硬性，见规则 R54）
+- **夜间全量**：23:45 `oc-butler-rollover.timer` → `tools/nightly-rollover.sh`，给全部管家写摘要→重置→主公收一条汇总（果果只在超 10 万时自轮换）。
+- **白天抽查**：10:30/15:30/20:30 `oc-ctx-rotate.timer` → `tools/ctx-auto-rotate.sh --all --threshold 150000`，超阈值的自写摘要+轮换，活跃（10 分钟内）跳过，主收一条汇总。
+- **单管家**：`bash tools/self-rotate.sh --agent <id>`（`--dry` 只看）；任何管家自己判断超 12 万可直接跑，不等主公。
+- **禁止**用 `/new` 代替轮换（丢摘要）、禁止重置他人会话（只有果果统一调度）。
+- 自检 `bash tools/r-ctx-rotate.sh`；技能包 `butler-context-rotation`。。
 
 - 四大管家定时任务统一时间表已并入唯一真源 docs/调度总表-真源.md（旧 docs/四大管家时间表-20261104.md 仅存档）—— 时间对齐、13:00 果果统一汇总与验收；改 cron 前先改真源。
 
-<!-- COMMON:BEGIN ver=444763cc -->
+<!-- COMMON:BEGIN ver=77f62359 -->
 # 管家通用守则（主公硬性·所有管家共用）
 
 > 单一可信源。改本文件 → 运行 tools/agent-common-sync.sh --apply 自动写入各管家 AGENTS.md 的只读标记块（含版本号）。
@@ -309,6 +316,14 @@ P3 优化/整理 → 半价窗或空闲做。
 - 文件不存在则按 `state/tasks/tasks.db` 与 `state/work/` 最新日志恢复，并说明「无摘要文件，已从账本恢复」。
 - 每晚 23:45 由 oc-butler-rollover.timer 自动重写。
 - 违反：新会话首条回复未提及任何上次具体事项 → 记 state/work/rule-violations.jsonl。
+
+## 七、上下文轮换（2026-12-06 主公令 · 硬性）
+- **三层自动，不用你操心**：夜间 23:45 `oc-butler-rollover.timer` 给全部管家写摘要→重置→给主公一条汇总；白天 10:30/15:30/20:30 `oc-ctx-rotate.timer` 扫全部管家，超 15 万的自写摘要并轮换，同时通知主公；单个管家可手动调。
+- **自己判断该换就别等**：上下文 >12 万、开始丢细节、要开重活前，跑 `bash /home/j/.openclaw/workspace/tools/self-rotate.sh --agent <你的id>`；不确定先加 `--dry` 看目标会话。禁止等主公开口才换。
+- **轮换后按「六」接续**：第一动作读 `state/rollover/<你的id>-latest.md`，首句回「已接续：…」。
+- **活跃保护**：10 分钟内还在回话的管家会被自动跳过（防打断），别为此改 `--busy-min`。
+- **禁止**：用 `/new` 代替轮换（会丢摘要）；重置别人的会话（只有果果统一调度）。
+- 机器稽核：`R54`，技能包 `butler-context-rotation`。
 COMMON:END -->
 - **周末清账铁律（2026-11-07 主公令）**：除「等主公动手」与「周期性/计分」两类，所有任务必须周日 23:00 前做完并机器核验；工具 tools/weekend-clear.py，细则 docs/任务账本统一规则-20261107.md
 - **任务账本统一规则（2026-11-07 主公令）**：唯一真源 state/tasks/tasks.db；旧 ledger.db / pending-tasks.md / peak-queue.md 已冻结只读；汇报只有三口径（完成即报、三段简报、异常才响），细则见 docs/任务账本统一规则-20261107.md

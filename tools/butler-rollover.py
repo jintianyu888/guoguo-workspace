@@ -68,6 +68,7 @@ def digest(agent, key, ts):
 
 def main():
     dry = "--dry-run" in sys.argv
+    digest_only = "--digest-only" in sys.argv  # 只写摘要不重置（自轮换用，2026-12-06）
     only = None
     for i, a in enumerate(sys.argv):
         if a == "--agents" and i + 1 < len(sys.argv):
@@ -105,6 +106,13 @@ def main():
     for ag, key, ts in targets:
         age_s = (now_ms - float(ts or 0)) / 1000
         doc, n = digest(ag, key, ts)
+        if digest_only:
+            os.makedirs(R + "/archive/" + ag, exist_ok=True)
+            open(R + "/" + ag + "-latest.md", "w").write(doc)
+            open(R + "/archive/" + ag + "/" + time.strftime("%Y%m%d") + ".md", "w").write(doc)
+            log.append("- " + ag + " DIGEST 动作 " + str(n))
+            print("  %-16s DIGEST 动作 %d" % (ag, n))
+            continue
         if busy_min > 0 and age_s < busy_min * 60:
             # 正在回话/刚说完：只存档，不重置（2026-12-06 主公令）
             if not dry:
