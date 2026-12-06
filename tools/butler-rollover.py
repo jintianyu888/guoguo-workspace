@@ -7,12 +7,17 @@ import json, os, re, subprocess, sys, time
 W = "/home/j/.openclaw/workspace"
 R = W + "/state/rollover"
 LOG = W + "/state/work/butler-rollover.log"
-CLI = "openclaw"
+CLI = "/home/j/.npm-global/bin/openclaw"  # systemd 下 PATH 不含 ~/.npm-global/bin（2026-12-06 空跑根因）
 
+LAST_ERR = [""]
 def sh(cmd, t=120):
     try:
-        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=t).stdout or ""
-    except Exception:
+        p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=t)
+        if not p.stdout and p.stderr:
+            LAST_ERR[0] = p.stderr.strip()[:300]
+        return p.stdout or ""
+    except Exception as e:
+        LAST_ERR[0] = type(e).__name__ + ": " + str(e)[:200]
         return ""
 
 def agents():
@@ -68,6 +73,14 @@ def main():
         if a == "--agents" and i + 1 < len(sys.argv):
             only = set(sys.argv[i + 1].split(","))
     latest = agents()
+    if not latest:
+        latest = agents()  # 一次重试：夜间偶发 CLI 超时
+    if not latest:
+        msg = "# rollover " + time.strftime("%F %T") + " ERROR 会话枚举为空，本次什么都没做；stderr=" + (LAST_ERR[0] or "n/a")
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        open(LOG, "a").write(msg + "\n\n")
+        print(msg)
+        return 2
     targets = [(ag, k, ts) for ag, (k, ts) in sorted(latest.items())
                if ag != "main" and (not only or ag in only)]
     print("管家 %d 个，本次处理 %d 个（main 已排除）" % (len(latest), len(targets)))

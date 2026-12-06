@@ -153,7 +153,14 @@ def call(prof, prompt):
         ch = d.get("choices") or []
         if not ch:
             raise RuntimeError("openai 格式无 choices：" + json.dumps(d)[:200])
-        return (ch[0].get("message", {}).get("content") or "").strip()
+        msg = ch[0].get("message", {}) or {}
+        txt = (msg.get("content") or "").strip()
+        if not txt and msg.get("reasoning"):
+            # 2026-12-06: 推理型模型在 max_tokens 被思考吃掉时 content 为空，退回 reasoning 正文
+            txt = str(msg.get("reasoning")).strip()
+        if not txt:
+            raise RuntimeError("空正文 finish=%s usage=%s" % (ch[0].get("finish_reason"), json.dumps(d.get("usage") or {})[:160]))
+        return txt
     if prof["kind"] == "anthropic":
         body = {"model": prof["model"], "max_tokens": prof["max_tokens"],
                 "messages": [{"role": "user", "content": prompt}]}

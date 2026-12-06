@@ -10,6 +10,7 @@ if ! pgrep -fx "/bin/sh -c while true; do sleep 3600; done" >/dev/null 2>&1; the
   /mnt/c/Windows/System32/schtasks.exe /Run /TN WSL-KeepAlive >/dev/null 2>&1 || true
 fi
 
+PID0=$(systemctl --user show openclaw-gateway -p MainPID --value 2>/dev/null)
 for i in 1 2 3; do
   [ "$(probe)" = "200" ] && exit 0
   sleep 10
@@ -19,7 +20,18 @@ systemctl --user start openclaw-gateway >/dev/null 2>&1 || true
 for i in $(seq 1 6); do
   sleep 10
   if [ "$(probe)" = "200" ]; then
-    timeout 60 bash "$W/tools/notify.sh" "【探活自愈】网关曾连续 3 次无响应，已自动拉起并恢复" >/dev/null 2>&1
+    PID1=$(systemctl --user show openclaw-gateway -p MainPID --value 2>/dev/null)
+    STAMP="$W/state/work/.probe-heal-notice"
+    # 30 分钟内同一次抖动只报一条（两个探针源会同时判定）
+    if [ -f "$STAMP" ] && [ $(( $(date +%s) - $(stat -c %Y "$STAMP") )) -lt 1800 ]; then
+      exit 0
+    fi
+    touch "$STAMP"
+    if [ -n "$PID0" ] && [ "$PID0" = "$PID1" ]; then
+      timeout 60 bash "$W/tools/notify.sh" "【探活抖动】网关连续 3 次探测超时（约 30s），随后自行恢复，未重启（PID $PID1 不变）——多为事件循环卡顿，见 journalctl main-thread stall" >/dev/null 2>&1
+    else
+      timeout 60 bash "$W/tools/notify.sh" "【探活自愈】网关曾连续 3 次无响应，已自动拉起并恢复（旧 PID ${PID0:-?} → 新 PID ${PID1:-?}）" >/dev/null 2>&1
+    fi
     exit 0
   fi
 done
