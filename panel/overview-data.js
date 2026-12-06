@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-06 16:49:52",
+ "generated_at": "2026-12-06 17:50:02",
  "domains": {
   "服务": {
    "level": "ok",
@@ -24,9 +24,9 @@ window.__GV={
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥281.67",
+   "headline": "deepseek ¥279.87",
    "details": [
-    "deepseek 可用 281.67",
+    "deepseek 可用 279.87",
     "快照 0.1 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
@@ -38,12 +38,12 @@ window.__GV={
    "level": "ok",
    "headline": "最紧 E 73%",
    "details": [
-    "根盘 用 52%（余 490417312 KB）",
-    "D 用 50%（余 331851476 KB）",
+    "根盘 用 52%（余 490348912 KB）",
+    "D 用 50%（余 331844088 KB）",
     "E 用 73%（余 1072735748 KB）",
     "H 用 60%（余 1596604808 KB）",
-    "NAS 用 32%（余 3826276808 KB）",
-    "最新归档 2026-12-06T01-02-28.616+08（0.6 天前）"
+    "NAS 用 32%（余 3826276228 KB）",
+    "最新归档 2026-12-06T01-02-28.616+08（0.7 天前）"
    ],
    "source": "df+归档 mtime",
    "name": "存储"
@@ -53,9 +53,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 8.9 小时前",
+    "NVR 日扫 日志 9.9 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 4.5 小时前",
+    "新闻 日志 5.5 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",

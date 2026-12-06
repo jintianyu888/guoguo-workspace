@@ -13,8 +13,11 @@ DIR=$W/state/skills/lookups; mkdir -p "$DIR"
 
 echo "══ 技能闸门：$KW（agent=$AG） ══"
 echo "-- 1) 共享技能（~/ .openclaw/shared-skills）"
-SH=$(ls -1 /home/j/.openclaw/shared-skills 2>/dev/null | grep -i -- "$KW" | head -6)
-if [ -n "$SH" ]; then echo "$SH" | sed "s/^/   ✅ /"; else echo "   （无同名技能，试看描述命中）"; grep -ril --include=SKILL.md -- "$KW" /home/j/.openclaw/shared-skills 2>/dev/null | head -4 | sed "s#/home/j/.openclaw/shared-skills/##;s#/SKILL.md##;s/^/   ~ /"; fi
+# 多关键词：按空格拆词做 OR 匹配（2026-12-06 修：原来整串匹配，中文多词查询永远 miss）
+TOKF=$(mktemp); printf '%s' "$KW" | tr ' ' '\n' | grep -v '^$' > "$TOKF"
+SH=$(ls -1 /home/j/.openclaw/shared-skills 2>/dev/null | grep -iF -f "$TOKF" | head -6)
+if [ -n "$SH" ]; then echo "$SH" | sed "s/^/   ✅ /"; else echo "   （无同名技能，试看描述命中）"; grep -ricF -f "$TOKF" --include=SKILL.md -r /home/j/.openclaw/shared-skills 2>/dev/null | grep -v ':0$' | sort -t: -k2 -nr | head -6 | sed "s#/home/j/.openclaw/shared-skills/##;s#/SKILL.md##;s/^/   ~ /"; fi
+rm -f "$TOKF"
 
 echo "-- 2) 技能库·经验条目（tools/exp.py）"
 EXP=$(timeout 60 python3 "$W/tools/exp.py" "$KW" 2>/dev/null | head -12)

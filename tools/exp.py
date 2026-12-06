@@ -43,6 +43,18 @@ def main():
             score += 5
         if score:
             hits.append((score, it))
+    if not hits and ' ' in q:
+        # 多关键词：先要求全部词都出现（AND），再退回任一关键词（OR）
+        toks = [t for t in q.split() if t]
+        for mode in ('and', 'or'):
+            for it in items:
+                blob = ((it.get('title', '') or '') + ' ' + (it.get('detail', '') or '')).lower()
+                got = [t in blob for t in toks]
+                if (all(got) if mode == 'and' else any(got)):
+                    sc = sum(1 for t in toks if t in (it.get('title', '') or '').lower()) * 5 + sum(got)
+                    hits.append((sc + (3 if mode == 'and' else 0), it))
+            if hits:
+                break
     hits.sort(key=lambda x: (-x[0], x[1].get('date', '') or ''), reverse=True)
     if not hits:
         print('索引里没有匹配：%s' % q)
