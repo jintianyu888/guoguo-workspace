@@ -83,12 +83,37 @@ def main():
         return 2
     targets = [(ag, k, ts) for ag, (k, ts) in sorted(latest.items())
                if ag != "main" and (not only or ag in only)]
+    # 果果主会话：只写摘要，不重置（2026-12-06 主公令：/new 后要能自动接上）
+    if "main" in latest:
+        try:
+            mkey, mts = latest["main"]
+            mdoc, mn = digest("main", mkey, mts)
+            try:
+                mdoc += open(R + "/main-goal.md").read()
+            except Exception:
+                pass
+            open(R + "/main-latest.md", "w").write(mdoc)
+            print("果果摘要已写 main-latest.md（动作 %d 条，不重置）" % mn)
+        except Exception as e:
+            print("果果摘要失败：" + str(e)[:120])
     print("管家 %d 个，本次处理 %d 个（main 已排除）" % (len(latest), len(targets)))
     os.makedirs(R + "/archive", exist_ok=True)
     ok = fail = 0
     log = ["# rollover " + time.strftime("%F %T") + " dry=" + str(dry)]
+    busy_min = int(os.environ.get("ROLLOVER_BUSY_MIN", "10"))
+    now_ms = time.time() * 1000
     for ag, key, ts in targets:
+        age_s = (now_ms - float(ts or 0)) / 1000
         doc, n = digest(ag, key, ts)
+        if busy_min > 0 and age_s < busy_min * 60:
+            # 正在回话/刚说完：只存档，不重置（2026-12-06 主公令）
+            if not dry:
+                os.makedirs(R + "/archive/" + ag, exist_ok=True)
+                open(R + "/" + ag + "-latest.md", "w").write(doc)
+                open(R + "/archive/" + ag + "/" + time.strftime("%Y%m%d") + ".md", "w").write(doc)
+                log.append("- " + ag + " SKIP 活跃(" + str(int(age_s)) + "s前) 只存档不重置 动作 " + str(n))
+            print("  %-16s SKIP 活跃(%.0fs 前)，只存档不重置" % (ag, age_s))
+            continue
         day = time.strftime("%Y%m%d")
         if not dry:
             os.makedirs(R + "/archive/" + ag, exist_ok=True)
@@ -97,7 +122,7 @@ def main():
             p = "{\"key\":\"" + key + "\"}"
             import shlex
             r = sh(CLI + " gateway call sessions.reset --params " + shlex.quote(p) + " --json --timeout 20000", 60)
-            good = "\"ok\":true" in r.replace(" ", "")
+            good = "\"ok\":true" in r.replace(" ", "") or "is archived" in r  # 已归档会话等同已重置（2026-12-06）
             note = "【上下文已轮换】先读 " + R + "/" + ag + "-latest.md 再开工，里面有上次动作与收件箱。"
             sh("bash " + W + "/tools/agent-msg.sh send " + ag + " \"" + note + "\"", 60)
             log.append("- " + ag + (" OK" if good else " FAIL") + " 动作 " + str(n))

@@ -184,7 +184,7 @@
 
 - 四大管家定时任务统一时间表已并入唯一真源 docs/调度总表-真源.md（旧 docs/四大管家时间表-20261104.md 仅存档）—— 时间对齐、13:00 果果统一汇总与验收；改 cron 前先改真源。
 
-<!-- COMMON:BEGIN ver=bc76a656 -->
+<!-- COMMON:BEGIN ver=444763cc -->
 # 管家通用守则（主公硬性·所有管家共用）
 
 > 单一可信源。改本文件 → 运行 tools/agent-common-sync.sh --apply 自动写入各管家 AGENTS.md 的只读标记块（含版本号）。
@@ -302,6 +302,13 @@ P3 优化/整理 → 半价窗或空闲做。
 **5. 反复故障必须上报，不许第三次悄悄修**
 同一签名 30 天内出现 ≥2 次 → 写入 `docs/反复故障清单-YYYYMMDD.md`，附：现象、根因、止血方案、根治方案（含窗口与耗时）、危险度（丢数据/停服务/泄密）。
 危险度 P0 的当天报主公并写「建议根治」；P1 的进周报。第三次再出现仍无根治计划的，按违规记入 violations。
+
+## 六、新会话/重置后的记忆接续（2026-12-06 主公令 · 硬性）
+- **第一动作**：新会话或被重置后，第一次回复前必须先读 `state/rollover/<你的 agent id>-latest.md`（果果用 main-latest.md）。里面有上次动作、未完成事项、收件箱与接续规则。
+- 首句回执写「已接续：<关键事项一句话>」，证明真读了。
+- 文件不存在则按 `state/tasks/tasks.db` 与 `state/work/` 最新日志恢复，并说明「无摘要文件，已从账本恢复」。
+- 每晚 23:45 由 oc-butler-rollover.timer 自动重写。
+- 违反：新会话首条回复未提及任何上次具体事项 → 记 state/work/rule-violations.jsonl。
 COMMON:END -->
 - **周末清账铁律（2026-11-07 主公令）**：除「等主公动手」与「周期性/计分」两类，所有任务必须周日 23:00 前做完并机器核验；工具 tools/weekend-clear.py，细则 docs/任务账本统一规则-20261107.md
 - **任务账本统一规则（2026-11-07 主公令）**：唯一真源 state/tasks/tasks.db；旧 ledger.db / pending-tasks.md / peak-queue.md 已冻结只读；汇报只有三口径（完成即报、三段简报、异常才响），细则见 docs/任务账本统一规则-20261107.md
@@ -317,3 +324,10 @@ COMMON:END -->
 - 写法：`python3 tools/exec-ledger.py add "任务名" --category fix --done ok|fail|partial --reused "技能名/exp.py 命中/无" --optimized "改了什么/无" --evidence "验证命令与结果" --rollback "怎么退"`
 - 未写 reused/optimized 等于没记：先查 `python3 tools/exp.py 关键词`、`ls tools/ | grep 关键词`、共享技能清单，写明命中还是没命中。
 - 查询/统计：`python3 tools/exec-ledger.py list -n 20`；看完成率、复用率、优化率。
+
+## 新会话/重置后的记忆接续（2026-12-06 主公令 · 硬性）
+- **第一动作**：任何管家（含果果 main）在新会话或被重置后的第一次回复前，必须先读 state/rollover/<你的 agent id>-latest.md（果果是 main-latest.md）。文件里有上次动作、未完成事项、收件箱与接续规则。
+- 读完后第一句回执写「已接续：<看到的关键事项一句话>」，证明真读了，不许跳过。
+- 文件不存在时按 state/tasks/tasks.db 与 state/work/ 最新日志自行恢复，并说明「无摘要文件，已从账本恢复」。
+- 该文件每晚 23:45 由 oc-butler-rollover.timer 自动重写；果果主会话也写摘要但不重置。
+- 违反判定：新会话首条回复没提到任何上一次的具体事项 → 记入 state/work/rule-violations.jsonl。
