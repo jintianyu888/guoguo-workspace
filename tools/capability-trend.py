@@ -8,6 +8,8 @@
 数据真源: state/capability/history/<日期>.json；最新: state/capability/latest.json
 """
 import json, os, re, subprocess, sys, datetime, shutil
+sys.path.insert(0, "/home/j/.openclaw/workspace/tools")
+import cap_lib
 
 W = "/home/j/.openclaw/workspace"
 CD = W + "/state/capability"
@@ -42,34 +44,13 @@ def parse_doc():
 
 
 def cron_by_agent():
-    raw = sh(CLI + " cron list --json 2>/dev/null")
-    out = {}
-    try:
-        d = json.loads(raw)
-        jobs = d if isinstance(d, list) else (d.get("jobs") or d.get("automations") or [])
-        for j in jobs:
-            a = j.get("agentId") or j.get("agent") or "-"
-            out[a] = out.get(a, 0) + 1
-    except Exception:
-        pass
-    return out
+    return cap_lib.cron_counts()
 
 
 def obj_metrics(cron):
-    cfg = {}
-    try:
-        cfg = json.load(open("/home/j/.openclaw/openclaw.json"))
-    except Exception:
-        pass
-    ents = (cfg.get("agents") or {}).get("entries", {})
     res = {}
-    for aid, v in ents.items():
-        ws = (v or {}).get("workspace") or ""
-        t = os.path.join(ws, "tools")
-        n = 0
-        if os.path.isdir(t):
-            n = len([f for f in os.listdir(t) if not f.startswith(("_", ".")) and f != "__pycache__"])
-        res[aid] = {"tools": n, "cron": cron.get(aid, 0)}
+    for aid, ws in cap_lib.agent_workspaces().items():
+        res[aid] = {"tools": cap_lib.count_tools(ws), "cron": cron.get(aid, 0)}
     return res
 
 

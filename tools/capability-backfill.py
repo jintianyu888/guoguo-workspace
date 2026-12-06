@@ -10,6 +10,8 @@
 输出: docs/能力曲线-YYYYMMDD.md、state/capability/curves.csv
 """
 import json, os, subprocess, sys, time, datetime, collections
+sys.path.insert(0, "/home/j/.openclaw/workspace/tools")
+import cap_lib
 
 W = "/home/j/.openclaw/workspace"
 CD = W + "/state/capability"
@@ -41,18 +43,12 @@ def months_range():
 
 
 def cron_created():
-    raw = sh(CLI + " cron list --json 2>/dev/null")
     out = collections.defaultdict(list)
-    try:
-        d = json.loads(raw)
-        jobs = d if isinstance(d, list) else (d.get("jobs") or d.get("automations") or [])
-        for j in jobs:
-            aid = j.get("agentId") or j.get("agent") or (j.get("target") or {}).get("agentId") or "-"
-            ts = j.get("createdAtMs") or 0
-            if ts:
-                out[aid].append(ts / 1000.0)
-    except Exception:
-        pass
+    for j in cap_lib.cron_jobs():
+        aid = j.get("effectiveAgentId") or j.get("agentId") or j.get("agent") or "-"
+        ts = j.get("createdAtMs") or 0
+        if ts:
+            out[aid].append(ts / 1000.0)
     return out
 
 
@@ -62,22 +58,7 @@ def agent_files():
     res = {}
     for aid, v in ents.items():
         ws = (v or {}).get("workspace") or ""
-        ts = []
-        for sub in ("tools", "docs", "state"):
-            d = os.path.join(ws, sub)
-            if os.path.isdir(d):
-                for root, dirs, fs in os.walk(d):
-                    dirs[:] = [x for x in dirs if not x.startswith(("_", ".")) and x not in ("__pycache__", "node_modules")]
-                    for f in fs:
-                        if f.startswith(("_", ".")):
-                            continue
-                        try:
-                            ts.append(os.path.getmtime(os.path.join(root, f)))
-                        except OSError:
-                            pass
-                    if sub == "state":
-                        break
-        res[aid] = ts
+        res[aid] = [m for _, m in cap_lib.tool_files(ws)]
     return res
 
 
