@@ -26,11 +26,24 @@ IMPACT_RULES = [
     (r"database|sqlite|wal", "数据库：影响 state 库、损坏恢复与写探针"),
     (r"memory|retain|leak", "内存：影响网关 RSS 增长与重启频率"),
     (r"backup", "备份：影响归档链路（11.12 曾出现 backup create 挂死）"),
-    (r"cron|schedule|timer", "调度：影响 99 个定时任务"),
+    (r"cron|schedule|timer", "调度：影响 103 个定时任务"),
     (r"plugin", "插件：影响 95 个已加载插件"),
     (r"windows|node|paired|tailscale", "节点/Windows：影响 B/C/D 机与配对"),
     (r"provider|z.ai|zai|deepseek|openai|anthropic|model", "模型供应商：影响主链与顾问位"),
     (r"sandbox|exec|tool", "工具执行：影响 exec 白名单与子代理"),
+]
+
+# 主公版重点：不按 PR 逐条翻译，只归纳「他会感知到什么」
+MAIN_RULES = [
+    (r"fallback|stall|rate limit|retry|duplicate command", "模型卡住会自动换备用、限流后不重复执行，任务更少中断，也少花重复调用的钱。"),
+    (r"stop targets|queued|pending message|interrupt", "Stop 只停当前回合，排队消息不丢，中断后不用重发。"),
+    (r"session history|long-chat|compaction|context window|acp history|checkpoint", "重开会话和长对话压缩后更容易接上，长任务不容易丢上下文。"),
+    (r"feishu|slack|thread|topic", "飞书话题固定在同一会话，长消息异常不再卡网关，主通道更稳。"),
+    (r"plugin install|plugin id|approval|allowlist|permission|role", "插件安装要审批、权限和白名单更严，撤销后立即失效，安全面收紧。"),
+    (r"windows|reinstall|doctor|upgrade handoff", "Windows 升级/重装后更能自恢复，不容易出现升完打不开。"),
+    (r"database|sqlite|backup|rollback", "数据库和备份链更稳，升级失败后的恢复路径更可靠。"),
+    (r"automation|background run|cron|scheduled", "定时任务跨上下文压缩继续跑，后台任务更可控。"),
+    (r"voice|talk|speech|transcri", "语音/通话相关改进（我们目前不是主力场景）。"),
 ]
 
 
@@ -87,6 +100,15 @@ def impacts(text):
     return hits
 
 
+def main_points(text):
+    hits = []
+    low = text.lower()
+    for pat, desc in MAIN_RULES:
+        if re.search(pat, low) and desc not in hits:
+            hits.append(desc)
+    return hits[:6]
+
+
 def main():
     args = sys.argv[1:]
     ver = ""
@@ -105,8 +127,16 @@ def main():
         return 1
     bl = bullets(lines)
     imp = impacts(sec)
+    mp = main_points(sec)
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     md = [f"# 升级变更与影响 — OpenClaw {ver}", "", f"生成：{ts}　来源：{CL}", ""]
+    md.append("## 主公重点（自动归纳）")
+    if mp:
+        for x in mp:
+            md.append(f"- {x}")
+    else:
+        md.append("- 未命中内置重点规则，按下面清单人工过一眼")
+    md.append("")
     md.append(f"## 这版改了什么（{len(bl)} 条要点）")
     for b in bl:
         md.append(f"- {b}")

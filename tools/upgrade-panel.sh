@@ -60,6 +60,10 @@ if ! timeout 120 npm view "openclaw@$TGT" version >/dev/null 2>&1; then
   fail "目标版本 $TGT 在 npm 上不存在"
 fi
 say "预检：目标版本存在"
+# 2026-12-07 历史坑：SQLite 维护进程持锁会让 Doctor 收尾失败（网关仍能起，不阻塞升级）
+if pgrep -f 'sqlite-maintenance' >/dev/null 2>&1; then
+  say "⚠ 预检：SQLite 维护进程在跑，Doctor 可能锁冲突（历史坑，不阻塞升级）"
+fi
 if [ "$DRY" = "1" ]; then
   say "演练模式：预检全部通过，不安装"
   nt "🧪 升级演练通过：$FROM → $TGT（未安装）"
@@ -182,6 +186,7 @@ fi
 if [ "${ROLLBACK:-0}" = "1" ]; then
   say "✗ 触发回滚：$ROLLBACK_REASON"
   nt "⚠️ 升级失败（$ROLLBACK_REASON），正在回滚到 $FROM"
+  python3 "$WS/tools/upgrade-failure-log.py" add --status rollback --from "$FROM" --to "$NEW" --stage "验收" --reason "$ROLLBACK_REASON" --log "$LOG" >>"$LOG" 2>&1 || true
   npm i -g "openclaw@$FROM" >>"$LOG" 2>&1
   for f in openclaw.sqlite lcm.db ledger.db openclaw-agent.sqlite; do
     case "$f" in
@@ -206,6 +211,9 @@ if [ "${ROLLBACK:-0}" = "1" ]; then
   V2=$(openclaw --version 2>/dev/null | awk '{print $2}')
   nt "↩️ 已回滚：版本 $V2（health=$H2）。快照 $SNAP。原因：$ROLLBACK_REASON"
   say "回滚完成 版本=$V2 health=$H2"
+  python3 "$WS/tools/upgrade-report.py" --from "$FROM" --to "$NEW" >>"$LOG" 2>&1 || true
+  SUM="$WS/state/reports/upgrade-report-$NEW.summary.txt"
+  [ -f "$SUM" ] && nt "$(cat "$SUM")"
   exit 1
 fi
 
@@ -219,6 +227,10 @@ say "兼容自检：${PUC:-未取到}"
 CLRPT=$(python3 "$WS/tools/upgrade-changelog.py" 2>&1 | tail -1)
 say "变更简报：${CLRPT:-未取到}"
 # 2026-11-30：原来 `; echo ok` 把对账失败洗成 ok（假绿），改为真看 rc
+# 2026-12-07 主公令：升级后生成完整报告（时间/准备/检查/数据/评分/总账）并推送
+python3 "$WS/tools/upgrade-report.py" --from "$FROM" --to "$NEW" >>"$LOG" 2>&1 || true
+SUM="$WS/state/reports/upgrade-report-$NEW.summary.txt"
+[ -f "$SUM" ] && nt "$(cat "$SUM")"
 VRRC=0
 bash "$WS/tools/version-reconcile.sh" >/dev/null 2>&1 || VRRC=$?
 if [ "$VRRC" = "0" ]; then say "两端版本对账：ok"; else say "两端版本对账失败 rc=$VRRC（见 state/work/version-drift.json）"; RC=1; fi
@@ -233,6 +245,8 @@ if ! grep -q "updated: $(date +%F)" "$SK" 2>/dev/null; then
   echo "$(date '+%F %H:%M') 升级 $FROM→$NEW 已完成，openclaw-upgrade 技能未回写当天（须补案例+坑+version+1）" >> "$WS/state/skills/pending-upgrade-skill.txt"
 fi
 nt "✅ 升级完成：$FROM → $NEW（health=200，快照 $SNAP）${SC:+｜$SC}${CLRPT:+｜$CLRPT}"
+# 2026-12-07 主公令：每次升级都写结构化台账，失败原因供下次预检复用
+python3 "$WS/tools/upgrade-failure-log.py" add --status ok --from "$FROM" --to "$NEW" --stage "完成" --reason "health=200 agents=$ACNT cron=$CCNT" --log "$LOG" >>"$LOG" 2>&1 || true
 # ---------- 8) B 机同步升级（2026-11-07 主公令） ----------
 # B 的 shell 通道只对 agent 开放（CLI 调 system.run 会被拒绝），因此由 agent turn 执行。
 BVER=""
@@ -259,6 +273,6 @@ else
 fi
 
 say "===== 升级结束 ====="
-nt "✅ A 机升级完成：$FROM → $NEW（health=200）｜$BRES"
+nt "🖥 B 机：$BRES"
 [ "$NTFAIL" -gt 0 ] && say "  ⚠ 本次 $NTFAIL 条飞书通知投递失败（不影响升级结果，账在 state/work/notify-callsite-fail.jsonl）"
 exit $RC

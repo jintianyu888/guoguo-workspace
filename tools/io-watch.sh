@@ -9,7 +9,8 @@ ISSUE=""
 
 IF=$(awk '/^full/{for(i=1;i<=NF;i++) if($i ~ /^avg300=/){sub("avg300=","",$i); print $i}}' /proc/pressure/io 2>/dev/null)
 if [ -n "$IF" ]; then
-  BIG=$(awk -v v="$IF" 'BEGIN{print (v>5)?1:0}')
+  # 2026-12-07：5% 在备份/镜像窗内常态越线，改为 10%（持续 5 分钟全阻塞）才算异常
+  BIG=$(awk -v v="$IF" 'BEGIN{print (v>10)?1:0}')
   [ "$BIG" = "1" ] && ISSUE="$ISSUE IO压力高(full avg300=$IF%);"
 fi
 
@@ -32,8 +33,15 @@ if [ -n "$STUCK" ]; then
   ISSUE="$ISSUE 真卡死候选:${NAMES};"
 fi
 
+# 2026-12-07 根因修正：swap 占用率≠内存压力。内核会把闲置页长期停在 swap（不主动换回），
+# 23G WSL 上常年 60-85% 属正常；旧规则 >60% 单点即报，且 SU 每半小时抖动导致反复刷屏。
+# 新规则：仅当「swap>85% 且 MemAvailable<2G」或「PSI memory full avg300>10%」才报。
 SU=$(free 2>/dev/null | awk '/^Swap:/{if($2>0) printf "%d", $3*100/$2}')
-[ -n "$SU" ] && [ "$SU" -gt 60 ] && ISSUE="$ISSUE Swap=$SU%;"
+MA=$(awk '/^MemAvailable:/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null)
+MF=$(awk '/^full/{for(i=1;i<=NF;i++) if($i ~ /^avg300=/){sub("avg300=","",$i); print int($i)}}' /proc/pressure/memory 2>/dev/null)
+if [ -n "$SU" ] && { { [ "$SU" -gt 85 ] && [ "$MA" -lt 2048 ]; } || { [ -n "$MF" ] && [ "$MF" -gt 10 ]; }; }; then
+  ISSUE="$ISSUE Swap=$SU% avail=$MA MB memstall=$MF%;"
+fi
 
 TP=$(df /tmp 2>/dev/null | awk 'NR==2{gsub(/%/,"",$5); print $5}')
 [ -n "$TP" ] && [ "$TP" -gt 80 ] && ISSUE="$ISSUE /tmp=$TP%;"
@@ -53,7 +61,12 @@ if [ -d /mnt/d ]; then
   fi
 fi
 
-[ "$ISSUE" = "$LAST" ] && exit 0
+# 2026-12-07：旧逻辑按整串比对，数值抖动（78→82→83%）就重复告警。
+# 改为按「类别指纹」去重：同类别只在出现/解除时各报一次，数值变化只更新状态不再推送。
+KEY=$(printf '%s' "$ISSUE" | sed -E 's/[0-9]+(\.[0-9]+)?//g')
+LK=$(cat "$S/lastkey" 2>/dev/null)
+[ "$KEY" = "$LK" ] && { [ -n "$ISSUE" ] && printf "%s" "$ISSUE" > "$LF"; exit 0; }
+printf "%s" "$KEY" > "$S/lastkey"
 printf "%s" "$ISSUE" > "$LF"
 if [ -n "$ISSUE" ] && [ -z "$LAST" ]; then
   echo "🧊 I/O 哨兵（$(date '+%m-%d %H:%M')）异常：$ISSUE"
