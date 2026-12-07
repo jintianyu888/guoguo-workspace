@@ -597,8 +597,7 @@ function build() {
       agent: s.agentId || '(root)',
       parent: s.parentSessionKey || '',
       updatedAt: s.updatedAt,
-      totalTokens: s.totalTokens || 0,
-      aborted: !!s.abortedLastRun
+      totalTokens: s.totalTokens || 0,      aborted: !!s.abortedLastRun
     }));
 
   return {
@@ -1197,8 +1196,7 @@ function readModelRegistry() {
   } catch (e) {
     return { error: String((e && e.message) || e).slice(0, 60), providers: {} };
   }
-}
-function readUsageRate() {
+}function readUsageRate() {
   const now = Date.now();
   if (UR_CACHE && (now - UR_AT) < 30000) return UR_CACHE;
   try {
@@ -1671,7 +1669,7 @@ function buildId() {
   } catch { return '0'; }
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 // ---- 最新可升级版本（npm registry，6h 一次）----
 const LATEST_V = { version: null, at: null, err: null };
@@ -1797,8 +1795,7 @@ let LOGTAIL_C = { t: 0, lines: [] };
 const OPS_SPEC = {
   'oc-status':      { label: 'OC总览',    arg: 'oc-status',      ms: 60000  },
   'oc-health':      { label: 'OC健康',    arg: 'oc-health',      ms: 30000  },
-  'oc-channels':    { label: 'OC渠道',    arg: 'oc-channels',    ms: 30000  },
-  'oc-usage-table': { label: '会话用量',  arg: 'oc-usage-table', ms: 120000 },
+  'oc-channels':    { label: 'OC渠道',    arg: 'oc-channels',    ms: 30000  },  'oc-usage-table': { label: '会话用量',  arg: 'oc-usage-table', ms: 120000 },
   'oc-today':       { label: '今日token', arg: 'oc-today',       ms: 150000 },
   'oc-doctor':      { label: 'OC体检',    arg: 'oc-doctor',      ms: 240000 },
   'oc-doctor-fix':  { label: 'OC体检修复', arg: 'oc-doctor-fix',  ms: 240000 , confirm: true},
@@ -2397,8 +2394,7 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {}
     try {
       /* v3.9.159 活跃管家 + 下一个计划任务，喂底部跑马灯 */
-      const AG_NAMES = (() => {
-        const now2 = Date.now();
+      const AG_NAMES = (() => {        const now2 = Date.now();
         if (global.__AGN && now2 - global.__AGN.t < 600000) return global.__AGN.m;
         const m = {};
         try {

@@ -89,5 +89,5 @@ OUT2=$(timeout 240 bash "$W/tools/console-cmd.sh" selfcheck 2>&1)
 V=$(printf '%s\n' "$OUT2" | grep -o 'PASS [0-9]* / WARN [0-9]* / FAIL [0-9]*' | tail -1)
 say "复检结论: ${V:-未取到}（本次修复 $FIXED 项，需主公 $SKIP 项）"
 printf '%s\n' "$OUT2" | grep -E '❌' | sed 's/^/  剩余: /' | tee -a "$LOG"
-notify "【一键自检】${V:-未取到}；自动修复 $FIXED 项；需主公处理 $SKIP 项。详见 果果助手 → 日志"
+notify "【一键自检】${V:-未取到}；自动修复 $FIXED 项；需主公处理 $SKIP 项。详见 果核 → 日志"
 say "===== 自检结束 ====="

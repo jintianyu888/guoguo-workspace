@@ -1,8 +1,8 @@
 #!/bin/bash
-# assistant-weekly-health.sh v1.2 — 果果助手 周体检（含审核链 + Kimi K3.1 Pro）
+# assistant-weekly-health.sh v1.3 — 果核 周体检（含审核链 + Kimi K3.1 Pro）
 set -u -o pipefail
 WS=/home/j/.openclaw/workspace
-BAT=/mnt/c/Users/J/Desktop/果果助手.bat
+BAT=/mnt/c/Users/J/Desktop/果核.exe
 OUT=$WS/state/desktop-console
 mkdir -p "$OUT"
 LOG=$OUT/weekly-health.log
@@ -13,14 +13,12 @@ PROMPT_TXT="只回一行 OK"
 
 if [ -f "$BAT" ]; then
   SZ=$(stat -c %s "$BAT")
-  CRLF=$(grep -c $'\r' "$BAT" 2>/dev/null || echo 0)
-  BV=$(grep -m1 -oE 'set "VER=[0-9.]+"' "$BAT" | grep -oE '[0-9.]+')
   JV=$(python3 -c "import json;print(json.load(open('$OUT/version.json'))['version'])" 2>/dev/null)
-  [ "$CRLF" -gt 100 ] && row PASS "bat 换行" "CRLF 正常 ($SZ 字节)" || row FAIL "bat 换行" "非 CRLF"
-  [ -n "$BV" ] && [ "$BV" = "$JV" ] && row PASS "版本一致" "bat=$BV ledger=$JV" || row FAIL "版本一致" "bat=$BV ledger=$JV"
-else row FAIL "bat 存在" "桌面找不到果果助手.bat"; fi
-LEFTOVER=$(ls /mnt/c/Users/J/Desktop/*.bat 2>/dev/null | grep -v 果果助手.bat | wc -l)
-[ "$LEFTOVER" -eq 0 ] && row PASS "桌面整洁" "只剩果果助手.bat" || row WARN "桌面整洁" "还有 $LEFTOVER 个旧 bat"
+  row PASS "EXE 存在" "果核.exe $SZ 字节 ledger=$JV"
+  [ "$SZ" -gt 50000 ] && row PASS "EXE 大小" "$SZ 字节" || row WARN "EXE 大小" "仅 $SZ 字节"
+else row FAIL "EXE 存在" "桌面找不到果核.exe"; fi
+LEFTOVER=$(ls /mnt/c/Users/J/Desktop/果果助手* 2>/dev/null | wc -l)
+[ "$LEFTOVER" -eq 0 ] && row PASS "桌面整洁" "无旧果果助手入口" || row WARN "桌面整洁" "还有 $LEFTOVER 个旧入口"
 
 CC=$WS/tools/console-cmd.sh
 if bash -n "$CC" 2>/dev/null; then row PASS "分发器语法" "OK"; else row FAIL "分发器语法" "语法错误"; fi

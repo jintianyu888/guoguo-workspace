@@ -103,7 +103,7 @@ upgrade)
   ;;
 restart)
   say "正在走受控重启（含预告/健康校验）..."
-  bash tools/restart-gateway.sh --reason "果果助手手动重启" 2>&1 | tail -8
+  bash tools/restart-gateway.sh --reason "果核手动重启" 2>&1 | tail -8
   audit "restart"
   ;;
 fix)

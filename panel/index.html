@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>果果助手</title>
+<title>果核</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0d2131">
+<meta name="application-name" content="果核">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="果核">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
   :root{
     --bg:#0d2131; --panel:#0b2132; --line:#113149; --txt:#dbedfa; --dim:#60b0eb;
@@ -597,8 +604,7 @@ header{display:none !important}
 
 
   /* header v2: single band, two zones */
-  .htitle{display:flex;flex-direction:column;justify-content:center;flex:0 0 auto}  
-  .hright{flex:1 1 47%;min-width:47%;max-width:none;align-items:stretch;padding-left:20px;border-left:1px solid var(--line);text-align:left;justify-content:space-between}
+  .htitle{display:flex;flex-direction:column;justify-content:center;flex:0 0 auto}    .hright{flex:1 1 47%;min-width:47%;max-width:none;align-items:stretch;padding-left:20px;border-left:1px solid var(--line);text-align:left;justify-content:space-between}
   .hright .cw-main{display:flex;align-items:baseline;gap:9px;white-space:nowrap}
   .hright .cw-temp{font-size:36px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
   .hright .cw-desc{font-size:16px;color:#bfdff7;font-weight:600}
@@ -1197,8 +1203,7 @@ body.hud .statusgrid .pc .m .spark,body.hud .statusgrid .pc .m .sub{display:none
 body.hud .statusgrid .pc .m .top{display:block}
 body.hud .statusgrid .pc .m{overflow:hidden}
 body.hud .statusgrid .pc .m .val{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.hud .bottomrow .logpanel{flex:1 1 0;min-width:0;height:100%!important}
-body.hud .main{row-gap:12px}  /* v3.9.171 行高按宽屏弹性，见下方媒体查询 */
-@media (max-width:1999px){ body.hud .main{grid-auto-rows:var(--winH,420px)} }
+body.hud .main{row-gap:12px}  /* v3.9.171 行高按宽屏弹性，见下方媒体查询 */@media (max-width:1999px){ body.hud .main{grid-auto-rows:var(--winH,420px)} }
 /* v3.9.170 纵向重排：只留上下两条信息条，中段两块各占一半，绝不叠 */
 body.hud .main>div,body.hud .bottomrow>div{min-height:0}
 @media (min-width:2000px){
@@ -1797,8 +1802,7 @@ body.hud .pc>.m.c-r>.top>.val{color:#ffffff!important}
     <div class="panel balpanel" data-swap="bal">
     <h2>云端模型<a class="lanip" id="lanip" href="#" target="_blank" rel="noopener" title="局域网登录地址（手机/平板可访问）" style="display:none">—</a><a class="gwlink" id="gwlink" href="#" target="_blank" rel="noopener" title="在新窗口打开面板">—</a><button id="bal-refresh" class="rfbtn" title="立即刷新余额与积分（后台跑抓取，约 3-4 分钟）">⟳</button><span class="tag" id="bal-tag">—</span></h2>    <div class="body" id="balances"></div></div>
 
-  <div class="panel localpanel" id="localpanel" data-swap="local">
-    <h2>本地模型 · Ollama<span class="gwver" id="ol-ver"></span><button class="rb olup pill" data-olup="1" title="下载并安装最新版 Ollama（会短暂中断本地模型服务）">更新</button><span class="tag" id="local-tag">—</span></h2>
+  <div class="panel localpanel" id="localpanel" data-swap="local">    <h2>本地模型 · Ollama<span class="gwver" id="ol-ver"></span><button class="rb olup pill" data-olup="1" title="下载并安装最新版 Ollama（会短暂中断本地模型服务）">更新</button><span class="tag" id="local-tag">—</span></h2>
     <div class="body" id="localbody"></div>
   </div>
 
@@ -2397,8 +2401,7 @@ function renderBalances(){
   var ut = STATE.usageToday || {};  var ums = ut.userMsgs || 0;
   var avg = ums ? (Math.round(((ut.calls || 0) / ums) * 10) / 10) : 0;
   function buTip(){ return '模型请求：每轮模型往返各计 1 次，含工具循环、子任务与定时任务'
-    + (ums ? ('；今日用户消息 ' + ums + ' 条，平均 ' + avg + ' 次/条') : '')
-    + '。Kimi/MiniMax 的「额度日增」由额度页百分比变化推算，可反映 OpenClaw 之外的调用'; }
+    + (ums ? ('；今日用户消息 ' + ums + ' 条，平均 ' + avg + ' 次/条') : '')    + '。Kimi/MiniMax 的「额度日增」由额度页百分比变化推算，可反映 OpenClaw 之外的调用'; }
   var el = document.getElementById('balances'); if (!el) return;
   var list = (STATE.balances || []);
   var tag = document.getElementById('bal-tag');
@@ -2997,8 +3000,7 @@ var ICONS = {
   box:'<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.2 5.2 8 2.2l5.8 3v5.6L8 13.8 2.2 10.8z"/><path d="M2.2 5.2 8 8.2l5.8-3M8 8.2v5.6"/></svg>',
   dot:'<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="5.2"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/></svg>'
 };
-function iconFor(lb){
-  var t=String(lb||'');
+function iconFor(lb){  var t=String(lb||'');
   if(/温度/.test(t)) return ICONS.temp;
   if(/风扇|转速/.test(t)) return ICONS.fan;
   if(/内存/.test(t)) return ICONS.ram;
@@ -3597,8 +3599,7 @@ function renderLocal(){
       var loaded=ep.models||[]; if(up){ epCounts.push({name:ep.name, n:loaded.length}); totalModels+=loaded.length; }
       var stat = up ? '<span class="dot g"></span>在线'+(ep.version?(' '+ep.version):'')+(ep.latencyMs?(' · '+ep.latencyMs+'ms'):'') : '<span class="dot r"></span>离线';      html+='<div class="locrow '+(up?'up':'down')+'"><span class="ln">'+(ep.name||'端点')+'</span><span class="ld2">'+(up?('在线'+(ep.version?' '+ep.version:'')+(ep.latencyMs?' · '+ep.latencyMs+'ms':'')):'离线')+' · '+String(ep.baseUrl||'').split('//').pop()+'</span><span class="lpill '+(up?'ok':'off')+'">'+(up?'可用':'离线')+'</span></div>';
       var names=[];
-      loaded.forEach(function(mm){ var n=mm.name||mm.model; if(n&&names.indexOf(n)<0) names.push(n); });
-      if(!names.length) names=(ep.known&&ep.known.length?ep.known:knownAll);
+      loaded.forEach(function(mm){ var n=mm.name||mm.model; if(n&&names.indexOf(n)<0) names.push(n); });      if(!names.length) names=(ep.known&&ep.known.length?ep.known:knownAll);
       names.sort(function(x,y){ return (((ms[y]||{}).last)||0)-(((ms[x]||{}).last)||0); });
       names.slice(0,12).forEach(function(n){
         var L=null; loaded.forEach(function(mm){ if((mm.name||mm.model)===n) L=mm; });
@@ -4197,8 +4198,7 @@ renderClock();
   function pollOut(keep){    fetch('/api/term/out?s='+TSEL,{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
       if(!d||!d.ok) return;
       var t=(d.text||'').replace(/^\s+\n/,'');
-      var lines=t.split('\n').slice(-160).join('\n');
-      if (!lines.trim()) lines='（暂无输出：终端会话未启动或命令还在执行）';
+      var lines=t.split('\n').slice(-160).join('\n');      if (!lines.trim()) lines='（暂无输出：终端会话未启动或命令还在执行）';
       window.__TERMVIEW=true;
       pane.textContent='终端 · ocpanel（输入下方命令，回车执行；点「返回」回到实时状态）\n\n'+lines;
       pane.scrollTop=pane.scrollHeight;
@@ -4797,8 +4797,7 @@ renderClock();
        摄像头没跑时由本函数代写 src=page&on=1，表示「页面活着但摄像头没跑」；
        摄像头跑起来后由 tick() 写 src=cam&on=<是否检出人脸>，两者都真实。 */
     /* v4.6.31 视口自报：把 innerWidth/innerHeight/devicePixelRatio 一起带上，
-       服务端落 state/presence.json —— 主公实机缩放一直问不到，让页面自己报，
-       下一版定最终偏移值就不用再问他。 */
+       服务端落 state/presence.json —— 主公实机缩放一直问不到，让页面自己报，       下一版定最终偏移值就不用再问他。 */
     if(window.__camOk!==1){ try{ fetch('/api/presence?on=1&src=page&ttl=120&vw='+encodeURIComponent(innerWidth)+'&vh='+encodeURIComponent(innerHeight)+'&dpr='+encodeURIComponent(window.devicePixelRatio||1),{cache:'no-store'}); }catch(e){} }
     fetch('/api/presence',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
       presOK = (j && j.known) ? !!j.on : true;
@@ -5397,8 +5396,7 @@ function segBadge(){
     });
     var div=document.createElement('span'); div.className='tdiv'; box.appendChild(div);
     var fs=document.createElement('span'); fs.className='tfs'; fs.textContent='全屏'; fs.title='进入全屏（去掉窗口标题栏）';
-    fs.addEventListener('click',function(e){ e.stopPropagation(); enterFS(); });
-    h2.appendChild(fs);
+    fs.addEventListener('click',function(e){ e.stopPropagation(); enterFS(); });    h2.appendChild(fs);
     var fs2=document.createElement('span'); fs2.className='tfs'; fs2.textContent='退出全屏'; fs2.title='退出全屏，回到可拖动窗口（ESC 同效）';
     fs2.addEventListener('click',function(e){ e.stopPropagation(); exitFS(); });
     h2.appendChild(fs2);

@@ -280,6 +280,18 @@ if [ "$SENT" != "1" ]; then
     echo "$(date '+%F %T') notify failed/timeout: ${MSG:0:60} | rc=$_rc err=${_err:-none}" >> /home/j/.openclaw/workspace/state/notify-fail.log
     notify_fail_log "$_rc" "${_err:-none}"
     FAILED=1
+    # 2026-12-07 修（maint 13:25 上报：08:03/08:07 两条告警因 sqlite 离线维护静默丢）
+    # CLI 走网关状态库，维护锁期间必挂；此时改用不经网关的独立 webhook 兜底
+    case "$_err" in
+      *"offline maintenance"*|*sqlite*|*SQLITE*|*busy*|*locked*)
+        if [ -n "${WH:-}" ] && [ -s "${WH:-/nonexistent}" ]; then
+          if send_via_webhook "$MSG" >/dev/null 2>&1; then
+            echo "$(date '+%F %T') notify recovered via webhook (sqlite lock): ${MSG:0:60}" >> /home/j/.openclaw/workspace/state/notify-fail.log
+            mark_delivered
+            FAILED=0
+          fi
+        fi;;
+    esac
   fi
   rm -f "$_ef"
 fi
