@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-# model-footer.py v1.0 (2026-11-18 主公令) —— 回复页脚：本条回复用的模型 + 该厂余额/额度 + 数据刷新时间
+# model-footer.py v1.1 (2026-12-07 主公令) —— 回复页脚：本条回复用的模型 + 该厂余额/额度 + 统一快照时间
 # 目的：主公按每条回复监督模型池状态（谁在干活、谁快没额度、数据多旧）。
 # 数据源（零 API 调用、纯本地读）：
-#   state/model-econ/balances.json  余额/额度（抓页 + DeepSeek 官方 API，updated_at 即刷新时间）
-#   state/model-econ/quotas.json    套餐剩余（千问等）
+#   state/model-econ/footer/balances.json  冻结余额快照（由 model-footer-snapshot.py 统一写入）
+#   state/model-econ/footer/quotas.json    冻结套餐快照；所有管家只读这一份，禁止各自直采
+#   state/model-econ/footer/snapshot.json  快照时间
 # 用法:
 #   python3 tools/model-footer.py deepseek/deepseek-flash
 #   python3 tools/model-footer.py zai/glm-5.3
 #   python3 tools/model-footer.py --all        # 各家一行，便于巡检
-# 输出示例: ▍模型 deepseek/deepseek-flash｜DeepSeek 余额 ¥108.17｜刷新 20:06
+# 输出示例: ▍模型 deepseek/deepseek-flash｜DeepSeek 余额 ¥259.90｜统一快照 20:48
 import json, os, sys, datetime
 
 E = '/home/j/.openclaw/workspace/state/model-econ'
-BAL = os.path.join(E, 'balances.json')
-QUO = os.path.join(E, 'quotas.json')
+SNAP = os.path.join(E, 'footer')
+BAL = os.path.join(SNAP, 'balances.json')
+QUO = os.path.join(SNAP, 'quotas.json')
+META = os.path.join(SNAP, 'snapshot.json')
 
 
 def load(p):
@@ -52,23 +55,21 @@ def vendor_of(m):
     return 'unknown'
 
 
-def age_note(stamp):
-    """把 updated_at / captured_at 变成 '刷新 HH:MM'，过旧时标小时数。"""
+def age_note(stamp, label='统一快照'):
+    """把 snapshot_at 变成 '统一快照 HH:MM'，过旧时标小时数。"""
     if not stamp:
-        return '刷新时间未知'
+        return label + '时间未知'
     stamp = str(stamp).replace('T', ' ')[:16]
     try:
         t = datetime.datetime.strptime(stamp, '%Y-%m-%d %H:%M')
     except Exception:
-        return '刷新 ' + stamp[11:16] if len(stamp) >= 16 else '刷新时间未知'
+        return label + ' ' + stamp[11:16] if len(stamp) >= 16 else label + '时间未知'
     mins = int((datetime.datetime.now() - t).total_seconds() // 60)
-    if mins < 0:
-        return '刷新 ' + t.strftime('%H:%M')
     if mins <= 90:
-        return '刷新 ' + t.strftime('%H:%M')
+        return label + ' ' + t.strftime('%H:%M')
     if mins <= 60 * 36:
-        return '刷新 %s（%d 小时前）' % (t.strftime('%m-%d %H:%M'), mins // 60)
-    return '刷新 %s（%d 天前，数据已旧）' % (t.strftime('%m-%d %H:%M'), mins // 1440)
+        return label + ' %s（%d 小时前）' % (t.strftime('%m-%d %H:%M'), mins // 60)
+    return label + ' %s（%d 天前，数据已旧）' % (t.strftime('%m-%d %H:%M'), mins // 1440)
 
 
 def _cap(qp, norm, bal):
@@ -82,18 +83,18 @@ def _cap(qp, norm, bal):
     return c
 
 
-def bal_line(v, bal, quo):
+def bal_line(v, bal, quo, snap_at=None):
     prov = (bal.get('providers') or {}).get(v) or {}
     norm = prov.get('norm') or {}
     qp = (quo.get('providers') or {}).get(v) or {}
-    hand = age_note(_cap(qp, norm, bal))
+    hand = age_note(snap_at or _cap(qp, norm, bal))
 
     if v == 'deepseek':
         # 2026-11-21：优先 balances.json 的实时值（model-status 直采），quotas 只作兜底
         av = norm.get('available')
         if av is None:
             av = qp.get('balance')
-        hand = age_note(bal.get('updated_at'))
+        hand = age_note(snap_at or bal.get('updated_at'))
         if av is None:
             av = norm.get('available')
         cur = '¥' if (qp.get('currency') or norm.get('unit')) == 'CNY' else ''
@@ -152,8 +153,8 @@ def bal_line(v, bal, quo):
 
 def line(model):
     v = vendor_of(model)
-    bal = load(BAL); quo = load(QUO)
-    return '▍模型 %s｜%s' % (model, bal_line(v, bal, quo))
+    bal = load(BAL); quo = load(QUO); meta = load(META)
+    return '▍模型 %s｜%s' % (model, bal_line(v, bal, quo, meta.get('snapshot_at')))
 
 
 def main():
