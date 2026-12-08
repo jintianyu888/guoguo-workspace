@@ -30,8 +30,15 @@ if [ "$n" -ge 2 ]; then
   exit 0
 fi
 B=$(awk '/^Cached:/{print $2}' /proc/meminfo)
-/mnt/c/Windows/System32/wsl.exe -u root -e sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1
-rc=$?
+# 2026-12-09: interop 偶发失败（03:50 rc=1，cache 13.0G→12.1G）。去掉代理变量并重试一次。
+rc=1
+for try in 1 2; do
+  env -u ALL_PROXY -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u http_proxy -u https_proxy \
+    /mnt/c/Windows/System32/wsl.exe -u root -e sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1
+  rc=$?
+  [ "$rc" = 0 ] && break
+  sleep 5
+done
 A=$(awk '/^Cached:/{print $2}' /proc/meminfo)
 echo "$(date '+%F %T') rc=$rc Cached ${B}kB -> ${A}kB" >> "$LOG"
 if [ "$rc" = 0 ]; then n=$((n+1)); echo "$n $today" > "$CNT"; fi
