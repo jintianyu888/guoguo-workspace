@@ -24,6 +24,8 @@ INSTALL_ROOT = os.path.abspath(os.environ.get('GUOPAN_APPS', '/mnt/d/果盘应�
 RECYCLE = os.path.join(ROOT, '.recycle')
 CHUNK = 4 * 1024 * 1024
 CMD = '/mnt/c/Windows/System32/cmd.exe'
+PS = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
+RAISE_PS = r'C:\Users\J\AppData\Local\GuoguoPanel\build\raise-window.ps1'
 for d in (ROOT, RECYCLE, APPS_DIR, INSTALL_ROOT):
     os.makedirs(d, exist_ok=True)
 
@@ -147,25 +149,34 @@ def extract_zip(pkg, dest):
     errors = []
     with zipfile.ZipFile(pkg) as z:
         for info in z.infolist():
-            name = zip_entry_name(info).replace('\\', '/')
+            raw = zip_entry_name(info)
+            name = raw.replace(chr(92), '/')
+            isdir = info.is_dir() or raw.endswith(('/', chr(92)))
             parts = [x for x in name.split('/') if x not in ('', '.')]
             if not parts or any(x == '..' for x in parts):
                 continue
             target = os.path.join(dest, *parts)
             if not os.path.abspath(target).startswith(os.path.abspath(dest) + os.sep):
                 continue
-            if info.is_dir():
+            if isdir:
+                if os.path.isfile(target):
+                    try:
+                        os.remove(target)
+                    except Exception as e:
+                        errors.append('%s: %s' % (name, e))
+                        continue
                 os.makedirs(target, exist_ok=True)
                 continue
-            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if os.path.isdir(target):
+                shutil.rmtree(target, ignore_errors=True)
             try:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
                 with z.open(info) as src, open(target, 'wb') as out:
                     shutil.copyfileobj(src, out, 1024 * 1024)
                 wrote += 1
             except Exception as e:
                 errors.append('%s: %s' % (name, e))
     return wrote, errors
-
 
 
 def kill_running(app):
@@ -372,6 +383,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         action = d.get('action') or 'install'
         if action == 'open':
             entry = launch_app(app)
+            try:
+                pat = app.get('windowTitle') or app.get('name') or ''
+                subprocess.Popen([PS, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', RAISE_PS, '-Pattern', pat, '-Exclude', '果盘'], close_fds=True)
+            except Exception:
+                pass
             json_out(self, {'ok': True, 'launched': win_path(entry)})
             return
         if action in ('install', 'update'):
@@ -447,7 +463,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(max(0, end - start + 1)))
         self.send_header('Accept-Ranges', 'bytes')
-        self.send_header('Content-Disposition', "inline; filename*=UTF-8''" + urllib.parse.quote(os.path.basename(p)))
+        disp = 'attachment' if p.lower().endswith(('.zip', '.exe', '.msi', '.7z')) else 'inline'
+        self.send_header('Content-Disposition', disp + "; filename*=UTF-8''" + urllib.parse.quote(os.path.basename(p)))
         self.end_headers()
         if head:
             return
@@ -710,10 +727,17 @@ function renderApps(){
   });
   var n=APPS.length,installed=APPS.filter(function(a){return a.state!=='new'}).length;
   $('appSum').textContent=n+' 个应用 · 已安装 '+installed+(upd?' · '+upd+' 个可更新':'');
-  if(LOCAL&&upd&&!AUTO) autoUpdate(APPS.filter(function(a){return a.state==='update'}));
+  var todo=APPS.filter(function(a){return a.id!=='guopan' && a.state!=='installed'});
+  if(LOCAL&&todo.length&&!AUTO) autoUpdate(todo);
 }
 function runApp(a,card){
-  if(!LOCAL){location.href=a.installUrl;return;}
+  if(!LOCAL){
+    var u=a.installUrl;
+    try{var el=document.createElement('a');el.href=u;el.download=a.package||'';document.body.appendChild(el);el.click();el.remove();}
+    catch(e){location.href=u;}
+    toast('开始下载 '+a.name);
+    return;
+  }
   if(a.state==='installed'){openApp(a,card);return;}
   installApp(a,card);
 }
@@ -747,7 +771,7 @@ function autoUpdate(list){
   AUTO=true;
   var done=0,i=0;
   function next(){
-    if(i>=list.length){AUTO=false;if(done)toast('已自动更新 '+done+' 个应用');loadApps();return;}
+    if(i>=list.length){AUTO=false;if(done)toast('已自动装好/更新 '+done+' 个应用');loadApps();return;}
     var a=list[i++];
     if(a.id==='guopan'){next();return;}
     fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'update'})})
