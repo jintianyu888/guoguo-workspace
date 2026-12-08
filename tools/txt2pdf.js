@@ -50,7 +50,7 @@ function txtToHtml(txt, size){
   const sid=a.result.sessionId;
   await send("Page.enable",{},sid); await sleep(1200);
   const r=await send("Page.printToPDF",{
-    displayHeaderFooter:true, headerTemplate:"<div></div>",
+    displayHeaderFooter:!process.env.TXT2PDF_NOFOOTER, headerTemplate:"<div></div>",
     footerTemplate:'<div style="width:100%;text-align:center;font-size:9px;color:#000;">第 <span class="pageNumber"></span> 页 / 共 <span class="totalPages"></span> 页</div>',
     printBackground:true, paperWidth:8.27, paperHeight:11.69,
     marginTop:0.71, marginBottom:0.79, marginLeft:0.79, marginRight:0.71 }, sid);

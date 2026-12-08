@@ -143,6 +143,14 @@
 - 机器判定：bash tools/r32-skill-pack.sh（每天开工闸门自动跑）——当天有交付却没有任何技能包动作就报红，并点名缺哪几项。
 - 反例（故意不打包）必须当轮在工作日志写明理由，否则按违规记入 state/work/rule-violations.jsonl。
 
+## APP 发布与果盘应用中心（2026-12-08 主公令 · 硬性）
+
+- **唯一出口**：所有自制 App 只进果盘 `/mnt/d/果盘/应用`（catalog.json + 包 + icons），网页/桌面入口 `http://192.168.1.108:18888/`；禁止飞书发分包（R65）。
+- **新 App 自动归集**：成品丢进 `应用/_incoming/<名字>/`（zip/exe，可带 app.json、icon-512.png），`oc-app-collect.timer` 每 5 分钟自动发布并移到 `_published/`；也可用 `python3 tools/app-publish.py --id X --name 名字 --version 1.1.0 --package ... --entry ...`。
+- **更新定义**：升 `version` 才算更新；发完必须 `python3 tools/app-publish.py --check` 得到 `APP_CHECK_OK`（每日闸门 R67 兜底）。
+- **同步**：A 机是唯一源；B/C 机 `GuopanSync-Logon` + `GuopanSync-Daily(09:05)` 自动拉最新 `果盘.exe`。
+- **责任**：谁做 App 谁当轮发布并记工作日志；规范 `docs/APP发布与更新规范-20261208.md`，技能 `guopan-lan-share` v3。
+
 ## 自有队列上限（2026-11-10 主公问询后立 · 硬性）
 - 我的未结任务**上限 6 条**（pending + in_progress）。要新增，先关掉/合并/冻结一条，不许把队列越排越长。
 - 四类不进队列，只记文字不进账本：①等主公动作的（等权限/等时间/等拍板时用 paused + wait_user）②周期性日常（cron 已经管）③未来架构债（写成 docs 备查）④已判定降级或冻结的。

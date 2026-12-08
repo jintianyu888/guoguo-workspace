@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
-# guopan.py - 果盘：局域网文件盘（浏览器上传/下载 + 目录浏览）
+# guopan.py - 果盘：应用中心 + 局域网文件盘
+import hashlib
 import http.server
+import ipaddress
 import json
 import mimetypes
 import os
 import re
 import shutil
 import socketserver
+import subprocess
 import sys
 import time
 import urllib.parse
 import uuid
+import zipfile
 
 ROOT = os.path.abspath(os.environ.get('GUOPAN_ROOT', '/mnt/d/果盘'))
 PORT = int(os.environ.get('GUOPAN_PORT', '18080'))
+APPS_DIR = os.path.join(ROOT, '应用')
+ICON_DIR = os.path.join(APPS_DIR, 'icons')
+INSTALL_ROOT = os.path.abspath(os.environ.get('GUOPAN_APPS', '/mnt/d/果盘应用'))
 RECYCLE = os.path.join(ROOT, '.recycle')
 CHUNK = 4 * 1024 * 1024
-os.makedirs(ROOT, exist_ok=True)
-os.makedirs(RECYCLE, exist_ok=True)
+CMD = '/mnt/c/Windows/System32/cmd.exe'
+for d in (ROOT, RECYCLE, APPS_DIR, INSTALL_ROOT):
+    os.makedirs(d, exist_ok=True)
 
 
 def safe_rel(raw):
@@ -39,6 +47,14 @@ def safe_path(raw):
     if p != ROOT and not p.startswith(ROOT + os.sep):
         raise ValueError('bad path')
     return p, rel
+
+
+def win_path(p):
+    # Translate /mnt/d/xx to a Windows drive path for launching native apps.
+    m = re.match(r'^/mnt/([a-zA-Z])(/.*)?$', p)
+    if not m:
+        return p
+    return m.group(1).upper() + ':' + (m.group(2) or '').replace('/', '\\')
 
 
 def json_out(h, obj, code=200):
@@ -66,6 +82,190 @@ def recycle(p, rel):
     return dst
 
 
+# ---------------- app catalog / install ----------------
+
+def load_catalog():
+    p = os.path.join(APPS_DIR, 'catalog.json')
+    try:
+        with open(p, encoding='utf-8') as f:
+            d = json.load(f)
+        apps = d.get('apps') or []
+        apps.sort(key=lambda a: (a.get('order', 99), a.get('name', '')))
+        return d, apps
+    except Exception:
+        return {'apps': []}, []
+
+
+def find_app(app_id):
+    _, apps = load_catalog()
+    for a in apps:
+        if a.get('id') == app_id:
+            return a
+    return None
+
+
+def meta_path(app_id):
+    return os.path.join(INSTALL_ROOT, app_id, '.guopan.json')
+
+
+def read_meta(app_id):
+    try:
+        with open(meta_path(app_id), encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def file_sha256(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def zip_entry_name(info):
+    name = info.filename
+    if not (info.flag_bits & 0x800):
+        raw = None
+        try:
+            raw = name.encode('cp437')
+        except Exception:
+            raw = None
+        if raw is not None:
+            for enc in ('utf-8', 'gbk'):
+                try:
+                    name = raw.decode(enc)
+                    break
+                except Exception:
+                    continue
+    return name
+
+
+def extract_zip(pkg, dest):
+    wrote = 0
+    errors = []
+    with zipfile.ZipFile(pkg) as z:
+        for info in z.infolist():
+            name = zip_entry_name(info).replace('\\', '/')
+            parts = [x for x in name.split('/') if x not in ('', '.')]
+            if not parts or any(x == '..' for x in parts):
+                continue
+            target = os.path.join(dest, *parts)
+            if not os.path.abspath(target).startswith(os.path.abspath(dest) + os.sep):
+                continue
+            if info.is_dir():
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            try:
+                with z.open(info) as src, open(target, 'wb') as out:
+                    shutil.copyfileobj(src, out, 1024 * 1024)
+                wrote += 1
+            except Exception as e:
+                errors.append('%s: %s' % (name, e))
+    return wrote, errors
+
+
+
+def kill_running(app):
+    meta = read_meta(app['id'])
+    if not meta:
+        return
+    exe = os.path.basename(meta.get('entryAbs') or meta.get('entry') or '')
+    if not exe.lower().endswith('.exe'):
+        return
+    try:
+        subprocess.run([CMD, '/c', 'taskkill', '/IM', exe, '/F'], capture_output=True, timeout=15)
+    except Exception:
+        pass
+
+
+def install_app(app):
+    pkg = os.path.join(APPS_DIR, os.path.basename(app.get('package', '')))
+    if not os.path.isfile(pkg):
+        raise ValueError('安装包不存在：%s' % app.get('package'))
+    if app.get('sha256'):
+        got = file_sha256(pkg)
+        if got.lower() != app['sha256'].lower():
+            raise ValueError('安装包校验失败（sha256 不一致）')
+    dest = os.path.join(INSTALL_ROOT, app['id'])
+    os.makedirs(dest, exist_ok=True)
+    wrote, errors = extract_zip(pkg, dest)
+    entry_rel = app.get('entry') or ''
+    entry_abs = os.path.join(dest, *[x for x in entry_rel.replace('\\', '/').split('/') if x])
+    if not os.path.isfile(entry_abs):
+        raise ValueError('解压后找不到入口 %s（成功 %d 个文件）' % (entry_rel, wrote))
+    meta = {
+        'id': app['id'],
+        'version': app.get('version', ''),
+        'entry': entry_rel,
+        'entryAbs': entry_abs,
+        'installedAt': time.strftime('%Y-%m-%d %H:%M:%S'),
+        'files': wrote,
+    }
+    with open(meta_path(app['id']), 'w', encoding='utf-8') as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    return meta, errors
+
+
+def launch_app(app):
+    meta = read_meta(app['id'])
+    if not meta:
+        raise ValueError('还没有安装')
+    entry = meta.get('entryAbs') or os.path.join(INSTALL_ROOT, app['id'], app.get('entry', ''))
+    if not os.path.isfile(entry):
+        raise ValueError('程序文件不见了，请点更新重装')
+    subprocess.Popen([CMD, '/c', 'start', '', win_path(entry)], close_fds=True)
+    return entry
+
+
+def app_state(a):
+    meta = read_meta(a['id'])
+    if not meta:
+        return 'new', None
+    cur = str(meta.get('version') or '')
+    new = str(a.get('version') or '')
+    if new and cur != new:
+        return 'update', meta
+    return 'installed', meta
+
+
+def apps_payload(h):
+    d, apps = load_catalog()
+    out = []
+    for a in apps:
+        st, meta = app_state(a)
+        out.append({
+            'id': a['id'],
+            'name': a.get('name', a['id']),
+            'version': a.get('version', ''),
+            'desc': a.get('desc', ''),
+            'size': a.get('size', 0),
+            'icon': (a.get('icon') or ''),
+            'accent': a.get('accent') or '#3ba7ff',
+            'entry': a.get('entry', ''),
+            'package': a.get('package', ''),
+            'state': st,
+            'installedVersion': (meta or {}).get('version'),
+            'installedAt': (meta or {}).get('installedAt'),
+            'installUrl': '/d/' + urllib.parse.quote('应用/' + os.path.basename(a.get('package', ''))),
+        })
+    return {'ok': True, 'updated': d.get('updated'), 'apps': out, 'local': is_local(h), 'root': INSTALL_ROOT}
+
+
+def is_local(h):
+    addr = (h.client_address[0] or '').replace('::ffff:', '')
+    if addr in ('127.0.0.1', '::1', 'localhost'):
+        return True
+    # Windows host reaches WSL through the WSL NAT gateway (172.16/12)
+    try:
+        ip = ipaddress.ip_address(addr)
+        return ip.is_loopback or ip in ipaddress.ip_network('172.16.0.0/12')
+    except ValueError:
+        return False
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -83,10 +283,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path in ('/favicon.ico', '/icon-192.png', '/icon-512.png'):
             fn = {'/favicon.ico': 'guopan.ico', '/icon-192.png': 'guopan-192.png', '/icon-512.png': 'guopan-512.png'}[path]
             self.asset(os.path.join(os.path.dirname(os.path.abspath(__file__)), fn))
-        elif path == '/api/list':
-            self.list_dir(u)
+        elif path.startswith('/icons/'):
+            name = os.path.basename(urllib.parse.unquote(path[len('/icons/'):]))
+            self.asset(os.path.join(ICON_DIR, name))
+        elif path == '/api/apps':
+            json_out(self, apps_payload(self))
         elif path == '/api/catalog':
             self.app_catalog()
+        elif path == '/api/list':
+            self.list_dir(u)
         elif path.startswith('/d/'):
             self.download(path[len('/d/'):])
         else:
@@ -108,7 +313,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
         try:
-            if u.path == '/api/upload':
+            if u.path == '/api/apps/action':
+                self.app_action()
+            elif u.path == '/api/upload':
                 self.upload(u)
             elif u.path == '/api/mkdir':
                 self.mkdir()
@@ -146,7 +353,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def app_catalog(self):
-        p = os.path.join(ROOT, '应用', 'catalog.json')
+        p = os.path.join(APPS_DIR, 'catalog.json')
         try:
             with open(p, encoding='utf-8') as f:
                 data = json.load(f)
@@ -155,6 +362,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         json_out(self, data)
 
+    def app_action(self):
+        if not is_local(self):
+            raise ValueError('只有本机可以安装，其他设备请点下载')
+        d = read_json(self)
+        app = find_app(d.get('id') or '')
+        if not app:
+            raise ValueError('没有这个应用')
+        action = d.get('action') or 'install'
+        if action == 'open':
+            entry = launch_app(app)
+            json_out(self, {'ok': True, 'launched': win_path(entry)})
+            return
+        if action in ('install', 'update'):
+            kill_running(app)
+        meta, errors = install_app(app)
+        if action == 'update':
+            json_out(self, {'ok': True, 'state': 'installed', 'meta': meta, 'warnings': errors})
+            return
+        entry = launch_app(app)
+        json_out(self, {'ok': True, 'state': 'installed', 'meta': meta, 'launched': win_path(entry), 'warnings': errors})
 
     def list_dir(self, u):
         q = urllib.parse.parse_qs(u.query)
@@ -317,203 +544,322 @@ HTML = r'''<!doctype html>
 <title>果盘</title>
 <link rel="icon" href="/favicon.ico">
 <style>
+:root{--bg:#080d16;--card:rgba(19,31,48,.72);--line:rgba(120,170,220,.14);--text:#e9f3ff;--sub:#8ba7c2;--accent:#3ba7ff}
 *{box-sizing:border-box}
-body{margin:0;background:#0b1724;color:#e8f2f8;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
-.wrap{max-width:1080px;margin:0 auto;padding:22px 16px 48px}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
-.brand{display:flex;align-items:center;gap:12px}
-.logo{width:52px;height:52px;border-radius:16px;background:linear-gradient(145deg,#0c1a28,#144a6c);border:1px solid rgba(96,196,244,.35);display:grid;place-items:center;font-size:26px;color:#ffd98a;box-shadow:0 8px 24px rgba(0,0,0,.25)}
-h1{font-size:23px;margin:0;letter-spacing:2px}
-.sub{color:#8fb4c9;font-size:12px;margin-top:2px}
-.pill{font-size:12px;color:#8ef0c4;background:rgba(50,200,140,.12);border:1px solid rgba(50,200,140,.3);padding:6px 10px;border-radius:99px;white-space:nowrap}
-.card{background:#102235;border:1px solid #1d3a52;border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
-.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-button,.btn{border:1px solid #2a5472;background:#16344c;color:#e8f2f8;border-radius:10px;padding:9px 13px;font-size:14px;cursor:pointer}
-button:hover,.btn:hover{background:#1d4564}
-.primary{background:#e6a23c;border-color:#e6a23c;color:#231605;font-weight:700}
-.primary:hover{background:#f0b45a}
-.ghost{background:transparent}
-.free{margin-left:auto;color:#8fb4c9;font-size:12px}
-.crumb{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:14px 0 10px;font-size:14px;color:#b9d3e3}
-.crumb span{cursor:pointer;padding:3px 6px;border-radius:6px}
-.crumb span:hover{background:#1a3a53}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;overflow-x:hidden}
+body:before,body:after{content:"";position:fixed;border-radius:50%;filter:blur(90px);opacity:.5;pointer-events:none;z-index:0}
+body:before{width:620px;height:620px;left:-180px;top:-220px;background:radial-gradient(circle,#12507f,transparent 70%)}
+body:after{width:560px;height:560px;right:-160px;top:180px;background:radial-gradient(circle,#3a2470,transparent 70%)}
+.wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:26px 20px 60px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+.logoimg{width:54px;height:54px;border-radius:16px;box-shadow:0 10px 30px rgba(0,80,160,.35)}
+h1{font-size:24px;margin:0;letter-spacing:3px}
+.sub{color:var(--sub);font-size:12.5px;margin-top:1px}
+.right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.pill{font-size:12px;padding:7px 12px;border-radius:99px;border:1px solid rgba(80,220,160,.28);background:rgba(50,200,140,.1);color:#8ef0c4;white-space:nowrap}
+.pill.lan{border-color:rgba(120,170,220,.3);background:rgba(90,150,220,.1);color:#9fc6e8}
+.tabs{display:flex;gap:6px;margin:0 0 20px;padding:5px;border-radius:14px;background:rgba(16,26,40,.7);border:1px solid var(--line);width:max-content}
+.tab{border:0;background:transparent;color:var(--sub);padding:8px 20px;border-radius:10px;font-size:14px;cursor:pointer;transition:.18s}
+.tab.on{background:linear-gradient(180deg,rgba(59,167,255,.24),rgba(59,167,255,.12));color:#dcefff;box-shadow:0 4px 18px rgba(30,120,220,.22) inset}
+.hero{display:flex;align-items:flex-end;gap:16px;margin-bottom:16px}
+.hero h2{font-size:17px;margin:0;font-weight:700;letter-spacing:.5px}
+.hero p{margin:3px 0 0;color:var(--sub);font-size:12.5px}
+.hero .sp{margin-left:auto}
+button.btn{border:1px solid var(--line);background:rgba(31,48,70,.8);color:var(--text);border-radius:11px;padding:9px 16px;font-size:13.5px;cursor:pointer;transition:.18s}
+button.btn:hover{background:rgba(43,68,98,.9);transform:translateY(-1px)}
+button.btn.primary{background:linear-gradient(180deg,#3ba7ff,#2478d6);border-color:transparent;color:#04101f;font-weight:700;box-shadow:0 8px 24px rgba(40,130,230,.32)}
+button.btn.primary:hover{filter:brightness(1.08)}
+button.btn:disabled{opacity:.4;cursor:default;transform:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:18px}
+.card{position:relative;display:flex;flex-direction:column;gap:16px;padding:22px 20px 18px;border-radius:20px;background:linear-gradient(180deg,rgba(24,38,58,.82),rgba(14,23,37,.9));border:1px solid var(--line);cursor:pointer;transition:transform .2s,box-shadow .2s,border-color .2s;overflow:hidden}
+.card:before{content:"";position:absolute;inset:-1px;background:radial-gradient(360px 120px at 20% 0,var(--a,#3ba7ff),transparent 70%);opacity:.13;pointer-events:none}
+.card:hover{transform:translateY(-4px);border-color:rgba(120,180,240,.35);box-shadow:0 18px 40px rgba(0,0,0,.42)}
+.card:active{transform:translateY(-1px)}
+.card .top{display:flex;align-items:center;gap:14px}
+.iconbox{width:78px;height:78px;border-radius:22px;overflow:hidden;flex:0 0 78px;background:#0c1624;box-shadow:0 10px 24px rgba(0,0,0,.35),inset 0 0 0 1px rgba(255,255,255,.07)}
+.iconbox img{width:100%;height:100%;display:block;object-fit:cover}
+.card .nm{font-size:19px;font-weight:700;letter-spacing:1px;display:flex;align-items:baseline;gap:8px}
+.card .ver{font-size:11px;color:var(--sub);font-weight:500;letter-spacing:0}
+.card .ds{color:var(--sub);font-size:12.5px;margin-top:2px;min-height:19px}
+.card .bottom{display:flex;align-items:center;gap:8px;padding-top:4px}
+.chip{font-size:11.5px;padding:4px 10px;border-radius:99px;border:1px solid rgba(140,160,190,.24);color:#9db4cc;background:rgba(120,150,190,.08)}
+.chip.ok{border-color:rgba(70,220,150,.3);background:rgba(50,200,140,.1);color:#84e8bb}
+.chip.up{border-color:rgba(240,180,70,.36);background:rgba(240,180,70,.12);color:#f4cd7c}
+.card .go{margin-left:auto;font-size:13px;font-weight:700;color:var(--a,#3ba7ff);display:flex;align-items:center;gap:5px}
+.card .go .arr{transition:transform .2s}
+.card:hover .go .arr{transform:translateX(3px)}
+.card.busy{pointer-events:none;opacity:.75}
+.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.22);border-top-color:var(--a,#3ba7ff);border-radius:50%;animation:sp .8s linear infinite;display:inline-block;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.empty{color:var(--sub);text-align:center;padding:60px 0}
+footer{color:#5f7891;font-size:12px;line-height:1.9;margin-top:34px;border-top:1px solid rgba(90,140,190,.12);padding-top:16px}
+footer b{color:#93b4cf;font-weight:600}
+/* files */
+#filesView .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+#filesView .free{margin-left:auto;color:var(--sub);font-size:12px}
+.crumb{display:flex;flex-wrap:wrap;gap:3px;align-items:center;margin:8px 0 10px;font-size:13.5px;color:#b9d3e3}
+.crumb span{cursor:pointer;padding:3px 7px;border-radius:7px}
+.crumb span:hover{background:rgba(70,130,190,.18)}
 .crumb b{color:#5c7f96;font-weight:400}
-.drop{border:1.5px dashed #2d5978;border-radius:12px;padding:18px;text-align:center;color:#91b8ce;margin:6px 0 12px;transition:.15s}
-.drop.hot{border-color:#e6a23c;background:rgba(230,162,60,.08);color:#ffd98a}
+.drop{border:1.5px dashed rgba(110,170,230,.35);border-radius:14px;padding:16px;text-align:center;color:#8fb4ce;margin:4px 0 12px;transition:.15s}
+.drop.hot{border-color:#3ba7ff;background:rgba(59,167,255,.08);color:#bfe2ff}
 .list{display:flex;flex-direction:column;gap:2px}
-.row{display:grid;grid-template-columns:28px 1fr 90px 120px 116px;gap:8px;align-items:center;padding:9px 8px;border-radius:9px}
-.row:hover{background:#142c42}
+.row{display:grid;grid-template-columns:28px 1fr 92px 128px 112px;gap:8px;align-items:center;padding:9px 8px;border-radius:9px}
+.row:hover{background:rgba(40,70,105,.35)}
 .ico{font-size:18px;text-align:center}
 .name{min-width:0;color:#e8f2f8;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .name.dir{color:#8ed8ff;cursor:pointer}
 .meta{color:#7f9fb3;font-size:12px;text-align:right}
 .act{display:flex;gap:4px;justify-content:flex-end}
-.act button{padding:4px 7px;font-size:12px;background:transparent;white-space:nowrap}
-.act button:hover{background:#234a66}
-.empty{text-align:center;color:#6f8fa3;padding:28px}
-#queuecard h2{font-size:14px;color:#b9d3e3;margin:0 0 8px}
-.q{display:grid;grid-template-columns:1fr 160px;gap:8px;align-items:center;padding:5px 0;font-size:13px}
-.q .bar{height:6px;background:#1c3a50;border-radius:99px;overflow:hidden}
-.q .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#e6a23c,#f5d08a)}
-.q .st{font-size:11px;color:#8fb4c9;margin-top:3px}
-footer{color:#6f8fa3;font-size:12px;line-height:1.8;margin-top:18px}
-footer b{color:#9fc6dc}
-@media(max-width:620px){.row{grid-template-columns:24px 1fr 74px 62px}.meta.mtime{display:none}.free{width:100%;margin-left:0}}
+.act button{padding:4px 8px;font-size:12px;background:transparent;border-color:transparent;white-space:nowrap}
+.act button:hover{background:rgba(50,100,150,.4)}
+#queuecard{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;display:none}
+#queuecard h2{font-size:13px;color:#b9d3e3;margin:0 0 8px}
+.q{display:grid;grid-template-columns:1fr 150px;gap:8px;align-items:center;padding:5px 0;font-size:13px}
+.q .bar{height:6px;background:#173049;border-radius:99px;overflow:hidden;margin-top:4px}
+.q .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3ba7ff,#8ed8ff)}
+.q .st{font-size:11px;color:var(--sub)}
+#toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:rgba(12,24,38,.96);border:1px solid rgba(110,180,240,.35);color:#dcefff;padding:11px 18px;border-radius:12px;font-size:13.5px;box-shadow:0 14px 40px rgba(0,0,0,.45);transition:.25s;z-index:99;max-width:80vw}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+@media(max-width:640px){.grid{grid-template-columns:1fr}.wrap{padding:18px 14px 44px}h1{font-size:21px}.row{grid-template-columns:24px 1fr 74px 64px}.meta.mtime{display:none}.hero{flex-wrap:wrap}}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
-  <div class="brand"><div class="logo">盘</div><div><h1>果盘</h1><div class="sub">局域网文件盘 · 上传下载都走这里</div></div></div>
-  <div class="pill" id="status">连接中</div>
+  <img class="logoimg" src="/icon-512.png" alt="">
+  <div><h1>果盘</h1><div class="sub">点图标就装好 · 自动下载与更新</div></div>
+  <div class="right"><span class="pill" id="mode">连接中</span><button class="btn" id="refresh">刷新</button></div>
 </header>
-<section class="card">
+
+<div class="tabs">
+  <button class="tab on" data-view="apps">应用</button>
+  <button class="tab" data-view="files">文件盘</button>
+</div>
+
+<main id="appsView">
+  <div class="hero">
+    <div><h2>我的应用</h2><p id="appSum">读取中…</p></div>
+    <div class="sp"></div>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<main id="filesView" hidden>
   <div class="toolbar">
-    <button class="primary" id="up">上传文件</button>
-    <button id="updir">上传文件夹</button>
-    <button id="mkdir">新建文件夹</button>
-    <button class="ghost" id="refresh">刷新</button>
-    <button class="ghost" id="copy">复制地址</button>
+    <button class="btn primary" id="up">上传文件</button>
+    <button class="btn" id="updir">上传文件夹</button>
+    <button class="btn" id="mkdir">新建文件夹</button>
+    <button class="btn" id="copy">复制地址</button>
     <span class="free" id="free"></span>
   </div>
   <div class="crumb" id="crumb"></div>
   <div class="drop" id="drop">把文件拖到这里，或点「上传文件」</div>
   <div class="list" id="list"></div>
-</section>
-<section class="card" id="queuecard" style="display:none">
-  <h2>上传中 <span id="qsum"></span></h2>
-  <div id="queue"></div>
-</section>
+  <div id="queuecard"><h2>上传中 <span id="qsum"></span></h2><div id="queue"></div></div>
+</main>
+
 <footer>
   同一局域网打开 <b id="addr"></b> 就能用。<br>
-  大文件/整目录建议走资源管理器：<b>\\192.168.1.108\D\果盘</b>（SMB，2.5G 口）。
+  大文件/整目录走资源管理器更快：<b>\\192.168.1.108\D\果盘</b>
 </footer>
 </div>
+<div id="toast"></div>
 <input type="file" id="file" multiple style="display:none">
 <input type="file" id="dir" webkitdirectory directory multiple style="display:none">
 <script>
-var path = '';
-var queue = [];
-var active = 0;
-var done = 0;
-var total = 0;
-var failed = 0;
-var el = function(id){ return document.getElementById(id); };
-function human(n){
-  if(n === 0) return '0 B';
-  var u = ['B','KB','MB','GB','TB']; var i = 0; var x = n;
-  while(x >= 1024 && i < u.length - 1){ x = x / 1024; i++; }
-  return (i === 0 ? x : x.toFixed(x >= 10 ? 0 : 1)) + ' ' + u[i];
+var $=function(id){return document.getElementById(id)};
+var APPS=[];var LOCAL=false;
+function human(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],i=0,x=n;while(x>=1024&&i<u.length-1){x/=1024;i++}return (i?x.toFixed(x>=10?0:1):x)+' '+u[i]}
+function toast(t){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove('on')},2600)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+
+function loadApps(){
+  $('appSum').textContent='读取中…';
+  fetch('/api/apps',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+    if(!d.ok) throw new Error(d.error||'读取失败');
+    APPS=d.apps||[];LOCAL=!!d.local;
+    $('mode').textContent=LOCAL?'本机 · 可直接安装':'局域网 · 点图标下载';
+    $('mode').className='pill'+(LOCAL?'':' lan');
+    renderApps();
+  }).catch(function(e){$('appSum').textContent='连不上果盘服务：'+e.message;$('grid').innerHTML='';});
 }
-function when(t){ var d = new Date(t * 1000); return d.toLocaleString('zh-CN',{hour12:false}); }
-function encPath(p){ return encodeURIComponent(p); }
-function load(p){
-  path = p || '';
-  el('status').textContent = '读取中';
-  fetch('/api/list?path=' + encPath(path)).then(function(r){ return r.json(); }).then(function(d){
-    if(!d.ok) throw new Error(d.error || '读取失败');
-    el('status').textContent = '已连接';
-    el('free').textContent = '剩余 ' + human(d.free) + ' / ' + human(d.total);
-    renderCrumb();
-    renderList(d.items);
-  }).catch(function(e){ el('status').textContent = '连接失败'; el('list').innerHTML = '<div class="empty">' + e.message + '</div>'; });
+function actionLabel(a){
+  if(a.state==='new') return LOCAL?'安装':'下载';
+  if(a.state==='update') return LOCAL?'更新':'下载新版';
+  return LOCAL?'打开':'下载';
+}
+function chip(a){
+  if(a.state==='new') return ['未安装',''];
+  if(a.state==='update') return ['可更新 '+a.installedVersion+' → '+a.version,'up'];
+  return ['已安装','ok'];
+}
+function renderApps(){
+  var g=$('grid');g.innerHTML='';
+  var upd=0;
+  APPS.forEach(function(a){
+    if(a.state==='update') upd++;
+    var c=chip(a);
+    var card=document.createElement('div');card.className='card';card.dataset.id=a.id;card.style.setProperty('--a',a.accent||'#3ba7ff');
+    card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+'" onerror="this.style.opacity=0"></div>'+
+      '<div><div class="nm">'+esc(a.name)+'<span class="ver">v'+esc(a.version)+'</span></div><div class="ds">'+esc(a.desc)+'</div></div></div>'+
+      '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span></div>';
+    card.onclick=function(){ runApp(a,card); };
+    g.appendChild(card);
+  });
+  var n=APPS.length,installed=APPS.filter(function(a){return a.state!=='new'}).length;
+  $('appSum').textContent=n+' 个应用 · 已安装 '+installed+(upd?' · '+upd+' 个可更新':'');
+  if(LOCAL&&upd&&!AUTO) autoUpdate(APPS.filter(function(a){return a.state==='update'}));
+}
+function runApp(a,card){
+  if(!LOCAL){location.href=a.installUrl;return;}
+  if(a.state==='installed'){openApp(a,card);return;}
+  installApp(a,card);
+}
+function busy(card,text){
+  card.classList.add('busy');
+  var go=card.querySelector('.go');if(go)go.innerHTML='<span class="spin"></span> '+text;
+}
+function openApp(a,card){
+  busy(card,'启动中');
+  fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'open'})})
+   .then(function(r){return r.json()}).then(function(d){
+     card.classList.remove('busy');
+     if(!d.ok) throw new Error(d.error||'启动失败');
+     card.querySelector('.go').innerHTML='已启动 <span class="arr">›</span>';
+     setTimeout(renderApps,1800);
+   }).catch(function(e){card.classList.remove('busy');toast(e.message);renderApps();});
+}
+function installApp(a,card){
+  busy(card,a.state==='new'?'下载安装中':'更新中');
+  fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'install'})})
+   .then(function(r){return r.json()}).then(function(d){
+     card.classList.remove('busy');
+     if(!d.ok) throw new Error(d.error||'安装失败');
+     toast(a.name+' '+(a.state==='new'?'装好了，已启动':'已更新，已启动'));
+     loadApps();
+   }).catch(function(e){card.classList.remove('busy');toast(e.message);renderApps();});
+}
+var AUTO=false;
+function autoUpdate(list){
+  if(AUTO||!LOCAL||!list.length)return;
+  AUTO=true;
+  var done=0,i=0;
+  function next(){
+    if(i>=list.length){AUTO=false;if(done)toast('已自动更新 '+done+' 个应用');loadApps();return;}
+    var a=list[i++];
+    if(a.id==='guopan'){next();return;}
+    fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'update'})})
+     .then(function(r){return r.json()}).then(function(d){if(d&&d.ok)done++;setTimeout(next,300)})
+     .catch(function(){setTimeout(next,300)});
+  }
+  next();
+}
+$('refresh').onclick=function(){loadApps();if(!$('filesView').hidden)loadDir(path)};
+
+/* tabs */
+document.querySelectorAll('.tab').forEach(function(t){
+  t.onclick=function(){
+    document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('on')});
+    t.classList.add('on');
+    var v=t.getAttribute('data-view');
+    $('appsView').hidden=(v!=='apps');
+    $('filesView').hidden=(v!=='files');
+    if(v==='files'&&!path)loadDir('');
+  };
+});
+
+/* ---------- files ---------- */
+var path='';var queue=[];var active=0;var done=0;var total=0;var failed=0;
+function when(t){var d=new Date(t*1000);return d.toLocaleString('zh-CN',{hour12:false})}
+function encPath(p){return encodeURIComponent(p)}
+function loadDir(p){
+  path=p||'';
+  fetch('/api/list?path='+encPath(path)).then(function(r){return r.json()}).then(function(d){
+    if(!d.ok) throw new Error(d.error||'读取失败');
+    $('free').textContent='剩余 '+human(d.free)+' / '+human(d.total);
+    renderCrumb();renderList(d.items);
+  }).catch(function(e){$('list').innerHTML='<div class="empty">'+esc(e.message)+'</div>'});
 }
 function renderCrumb(){
-  var c = el('crumb'); c.innerHTML = '';
-  var root = document.createElement('span'); root.textContent = '果盘'; root.onclick = function(){ load(''); }; c.appendChild(root);
-  var parts = path ? path.split('/') : [];
-  var acc = '';
+  var c=$('crumb');c.innerHTML='';
+  var root=document.createElement('span');root.textContent='果盘';root.onclick=function(){loadDir('')};c.appendChild(root);
+  var parts=path?path.split('/'):[];var acc='';
   parts.forEach(function(p){
-    acc = acc ? acc + '/' + p : p;
-    var b = document.createElement('b'); b.textContent = '/'; c.appendChild(b);
-    var s = document.createElement('span'); s.textContent = p; var target = acc; s.onclick = function(){ load(target); }; c.appendChild(s);
+    acc=acc?acc+'/'+p:p;
+    var b=document.createElement('b');b.textContent='/';c.appendChild(b);
+    var s=document.createElement('span');s.textContent=p;var t=acc;s.onclick=function(){loadDir(t)};c.appendChild(s);
   });
 }
 function renderList(items){
-  var box = el('list'); box.innerHTML = '';
-  if(!items.length){ box.innerHTML = '<div class="empty">空目录，拖文件进来吧</div>'; return; }
+  var box=$('list');box.innerHTML='';
+  if(!items.length){box.innerHTML='<div class="empty">空目录，拖文件进来吧</div>';return;}
   items.forEach(function(it){
-    var row = document.createElement('div'); row.className = 'row';
-    var ico = document.createElement('div'); ico.className = 'ico'; ico.textContent = it.dir ? '📁' : '📄';
-    var a = document.createElement('a'); a.className = 'name' + (it.dir ? ' dir' : ''); a.textContent = it.name;
-    if(it.dir){ a.href = '#'; a.onclick = function(e){ e.preventDefault(); load(it.path); }; }
-    else { a.href = '/d/' + encPath(it.path); a.download = it.name; }
-    var size = document.createElement('div'); size.className = 'meta'; size.textContent = it.dir ? '文件夹' : human(it.size);
-    var mtime = document.createElement('div'); mtime.className = 'meta mtime'; mtime.textContent = when(it.mtime);
-    var act = document.createElement('div'); act.className = 'act';
-    if(!it.dir){ var dl = document.createElement('button'); dl.textContent = '下载'; dl.onclick = function(){ location.href = '/d/' + encPath(it.path); }; act.appendChild(dl); }
-    var del = document.createElement('button'); del.textContent = '删除'; del.onclick = function(){ remove(it); }; act.appendChild(del);
-    row.appendChild(ico); row.appendChild(a); row.appendChild(size); row.appendChild(mtime); row.appendChild(act);
+    var row=document.createElement('div');row.className='row';
+    var ico=document.createElement('div');ico.className='ico';ico.textContent=it.dir?'📁':'📄';
+    var a=document.createElement('a');a.className='name'+(it.dir?' dir':'');a.textContent=it.name;
+    if(it.dir){a.href='#';a.onclick=function(e){e.preventDefault();loadDir(it.path)}}
+    else{a.href='/d/'+encPath(it.path);a.download=it.name}
+    var size=document.createElement('div');size.className='meta';size.textContent=it.dir?'文件夹':human(it.size);
+    var mt=document.createElement('div');mt.className='meta mtime';mt.textContent=when(it.mtime);
+    var act=document.createElement('div');act.className='act';
+    if(!it.dir){var dl=document.createElement('button');dl.textContent='下载';dl.onclick=function(){location.href='/d/'+encPath(it.path)};act.appendChild(dl)}
+    var del=document.createElement('button');del.textContent='删除';del.onclick=function(){removeItem(it)};act.appendChild(del);
+    row.appendChild(ico);row.appendChild(a);row.appendChild(size);row.appendChild(mt);row.appendChild(act);
     box.appendChild(row);
   });
 }
-function remove(it){
-  if(!confirm('把「' + it.name + '」移到回收站？')) return;
-  fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:it.path})}).then(function(r){ return r.json(); }).then(function(d){ if(!d.ok) alert(d.error || '删除失败'); load(path); });
+function removeItem(it){
+  if(!confirm('把「'+it.name+'」移到回收站？'))return;
+  fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:it.path})})
+   .then(function(r){return r.json()}).then(function(d){if(!d.ok)alert(d.error||'删除失败');loadDir(path)});
 }
 function mkdir(){
-  var name = prompt('新文件夹名字');
-  if(!name) return;
-  fetch('/api/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:path,name:name})}).then(function(r){ return r.json(); }).then(function(d){ if(!d.ok) alert(d.error || '创建失败'); load(path); });
+  var name=prompt('新文件夹名字');if(!name)return;
+  fetch('/api/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:path,name:name})})
+   .then(function(r){return r.json()}).then(function(d){if(!d.ok)alert(d.error||'创建失败');loadDir(path)});
 }
-function enqueue(files, relRoot){
-  for(var i = 0; i < files.length; i++){
-    var f = files[i];
-    var rel = f.webkitRelativePath || (relRoot ? relRoot + '/' + f.name : '');
-    queue.push({file:f, rel:rel});
-  }
-  total += files.length;
-  el('queuecard').style.display = 'block';
-  pump();
+function enqueue(files){
+  for(var i=0;i<files.length;i++){queue.push({file:files[i],rel:files[i].webkitRelativePath||''})}
+  total+=files.length;$('queuecard').style.display='block';pump();
 }
 function pump(){
-  while(active < 2 && queue.length){ start(queue.shift()); }
-  if(active === 0 && queue.length === 0){
-    el('qsum').textContent = '完成 ' + done + ' / ' + total + (failed ? '，失败 ' + failed : '');
-  }
+  while(active<2&&queue.length){start(queue.shift())}
+  if(active===0&&queue.length===0){$('qsum').textContent='完成 '+done+' / '+total+(failed?'，失败 '+failed:'')}
 }
 function start(item){
-  active++;
-  var f = item.file;
-  var q = document.createElement('div'); q.className = 'q';
-  var left = document.createElement('div');
-  var nm = document.createElement('div'); nm.textContent = item.rel || f.name;
-  var bar = document.createElement('div'); bar.className = 'bar'; var fill = document.createElement('i');
-  bar.appendChild(fill); left.appendChild(nm); left.appendChild(bar);
-  var st = document.createElement('div'); st.className = 'st'; st.textContent = '0%';
-  var right = document.createElement('div'); right.appendChild(st);
-  q.appendChild(left); q.appendChild(right); el('queue').appendChild(q);
-  var xhr = new XMLHttpRequest();
-  var url = '/api/upload?path=' + encPath(path) + '&name=' + encPath(f.name) + (item.rel ? '&rel=' + encPath(item.rel) : '');
-  xhr.open('POST', url);
-  xhr.upload.onprogress = function(e){
-    if(e.lengthComputable){ var p = Math.round(e.loaded / e.total * 100); fill.style.width = p + '%'; st.textContent = p + '%'; }
+  active++;var f=item.file;
+  var q=document.createElement('div');q.className='q';
+  var left=document.createElement('div');
+  var nm=document.createElement('div');nm.textContent=item.rel||f.name;
+  var bar=document.createElement('div');bar.className='bar';var fill=document.createElement('i');bar.appendChild(fill);
+  left.appendChild(nm);left.appendChild(bar);
+  var st=document.createElement('div');st.className='st';st.textContent='0%';
+  var right=document.createElement('div');right.appendChild(st);
+  q.appendChild(left);q.appendChild(right);$('queue').appendChild(q);
+  var xhr=new XMLHttpRequest();
+  var url='/api/upload?path='+encPath(path)+'&name='+encPath(f.name)+(item.rel?'&rel='+encPath(item.rel):'');
+  xhr.open('POST',url);
+  xhr.upload.onprogress=function(e){if(e.lengthComputable){var p=Math.round(e.loaded/e.total*100);fill.style.width=p+'%';st.textContent=p+'%'}};
+  xhr.onload=function(){
+    if(xhr.status>=200&&xhr.status<300){done++;st.textContent='完成';fill.style.width='100%'}else{failed++;st.textContent='失败'}
+    active--;pump();if(active===0&&queue.length===0)setTimeout(function(){loadDir(path)},300);
   };
-  xhr.onload = function(){
-    if(xhr.status >= 200 && xhr.status < 300){ done++; st.textContent = '完成'; fill.style.width = '100%'; }
-    else { failed++; st.textContent = '失败'; }
-    active--; pump();
-    if(active === 0 && queue.length === 0){ setTimeout(function(){ load(path); }, 300); }
-  };
-  xhr.onerror = function(){ failed++; st.textContent = '网络错误'; active--; pump(); };
+  xhr.onerror=function(){failed++;st.textContent='网络错误';active--;pump()};
   xhr.send(f);
 }
-el('up').onclick = function(){ el('file').click(); };
-el('updir').onclick = function(){ el('dir').click(); };
-el('file').onchange = function(){ enqueue(this.files, ''); this.value = ''; };
-el('dir').onchange = function(){ enqueue(this.files, ''); this.value = ''; };
-el('mkdir').onclick = mkdir;
-el('refresh').onclick = function(){ load(path); };
-el('copy').onclick = function(){
-  var u = location.origin + '/';
-  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(u).then(function(){ el('copy').textContent = '已复制'; setTimeout(function(){ el('copy').textContent = '复制地址'; }, 1500); }); }
-  else { prompt('复制这个地址：', u); }
-};
-el('drop').ondragover = function(e){ e.preventDefault(); this.classList.add('hot'); };
-el('drop').ondragleave = function(){ this.classList.remove('hot'); };
-el('drop').ondrop = function(e){ e.preventDefault(); this.classList.remove('hot'); enqueue(e.dataTransfer.files, ''); };
-el('addr').textContent = location.origin;
-load('');
+$('up').onclick=function(){$('file').click()};
+$('updir').onclick=function(){$('dir').click()};
+$('file').onchange=function(){enqueue(this.files);this.value=''};
+$('dir').onchange=function(){enqueue(this.files);this.value=''};
+$('mkdir').onclick=mkdir;
+$('copy').onclick=function(){var u=location.origin+'/';if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(u).then(function(){toast('地址已复制')})}else{prompt('复制这个地址：',u)}};
+$('drop').ondragover=function(e){e.preventDefault();this.classList.add('hot')};
+$('drop').ondragleave=function(){this.classList.remove('hot')};
+$('drop').ondrop=function(e){e.preventDefault();this.classList.remove('hot');enqueue(e.dataTransfer.files)};
+$('addr').textContent=location.origin;
+loadApps();
 </script>
 </body>
 </html>'''
@@ -525,7 +871,6 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 if __name__ == '__main__':
-    os.makedirs(ROOT, exist_ok=True)
     print('果盘 serving %s on 0.0.0.0:%d' % (ROOT, PORT), flush=True)
     with Server(('0.0.0.0', PORT), Handler) as s:
         s.serve_forever()
