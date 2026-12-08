@@ -53,7 +53,7 @@ def digest(agent, key, ts):
     for base in ("/home/j/openclaw-workspaces/" + agent + "/inbox", "/home/j/.openclaw/workspaces/" + agent + "/inbox", "/home/j/.openclaw/workspace-" + agent + "/inbox"):
         if os.path.isdir(base):
             for f in sorted(os.listdir(base))[:10]:
-                if f.endswith(".md"):
+                if f.endswith(".md") and not f.startswith("_"):
                     inbox.append(base + "/" + f)
     when = time.strftime("%F %H:%M", time.localtime(ts / 1000)) if ts else "未知"
     L = ["# " + agent + " 记忆存档（" + time.strftime("%F %H:%M") + " 生成）", "",
@@ -131,8 +131,13 @@ def main():
             import shlex
             r = sh(CLI + " gateway call sessions.reset --params " + shlex.quote(p) + " --json --timeout 20000", 60)
             good = "\"ok\":true" in r.replace(" ", "") or "is archived" in r  # 已归档会话等同已重置（2026-12-06）
-            note = "【上下文已轮换】先读 " + R + "/" + ag + "-latest.md 再开工，里面有上次动作与收件箱。"
-            sh("bash " + W + "/tools/agent-msg.sh send " + ag + " \"" + note + "\"", 60)
+            # 2026-12-08 周审：改成单文件覆盖，别每晚往 inbox 塞一条对方永远无法回执的新消息
+            for ws in ("/home/j/openclaw-workspaces/" + ag, "/home/j/.openclaw/workspace-" + ag):
+                if os.path.isdir(ws):
+                    os.makedirs(ws + "/inbox", exist_ok=True)
+                    open(ws + "/inbox/_先读记忆.md", "w").write(
+                        "# 上下文已轮换（自动覆盖，不用回执）\n\n先读 " + R + "/" + ag + "-latest.md 再开工，里面有上次动作与收件箱。\n")
+                    break
             log.append("- " + ag + (" OK" if good else " FAIL") + " 动作 " + str(n))
             print("  %-16s %s 动作 %d" % (ag, "OK" if good else "FAIL", n))
             ok += 1 if good else 0

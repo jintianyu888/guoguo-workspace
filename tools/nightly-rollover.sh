@@ -15,4 +15,6 @@ echo "$MSG"
 timeout 60 bash "$W/tools/notify.sh" "$MSG" >/dev/null 2>&1 || true
 # 果果主会话：夜间只在真超阈值(10万)时自轮换，避免每天打断接续（2026-12-06）
 bash "$W/tools/ctx-auto-rotate.sh" --agent main --threshold 100000 2>&1 | tail -3
+# 收件箱清扫（2026-12-08 周审）：自动通知与 14 天旧信移入 inbox/.done，只移不删
+python3 "$W/tools/inbox-sweep.py" --apply --quiet >/dev/null 2>&1 || true
 exit $rc
