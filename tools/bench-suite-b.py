@@ -35,6 +35,8 @@ def vram_of(model):
 def run(model, prompt, images=None, npred=128):
     p = {"model": model, "prompt": prompt, "stream": False,
          "options": {"num_predict": npred, "temperature": 0.5}}
+    if os.environ.get("THINK_OFF") == "1":
+        p["think"] = False
     if images:
         p["images"] = images
     t0 = time.time()

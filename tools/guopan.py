@@ -266,6 +266,15 @@ def apps_payload(h):
 
 
 def is_local(h):
+    try:
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(h.path).query)
+        m = (q.get('mode') or [''])[0]
+        if m == 'local':
+            return True
+        if m == 'lan':
+            return False
+    except Exception:
+        pass
     addr = (h.client_address[0] or '').replace('::ffff:', '')
     if addr in ('127.0.0.1', '::1', 'localhost'):
         return True
@@ -607,6 +616,7 @@ button.btn:disabled{opacity:.4;cursor:default;transform:none}
 .card .go .arr{transition:transform .2s}
 .card:hover .go .arr{transform:translateX(3px)}
 .card.busy{pointer-events:none;opacity:.75}
+.card .dl{margin-left:8px;font-size:12px;color:#8fd0ff;text-decoration:none;border:1px solid rgba(110,180,240,.35);padding:3px 9px;border-radius:8px}
 .spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.22);border-top-color:var(--a,#3ba7ff);border-radius:50%;animation:sp .8s linear infinite;display:inline-block;vertical-align:-2px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .empty{color:var(--sub);text-align:center;padding:60px 0}
@@ -687,20 +697,31 @@ footer b{color:#93b4cf;font-weight:600}
 <input type="file" id="dir" webkitdirectory directory multiple style="display:none">
 <script>
 var $=function(id){return document.getElementById(id)};
-var APPS=[];var LOCAL=false;
+var APPS=[];var LOCAL=false;var HELPER=(location.port==='18890');
 function human(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],i=0,x=n;while(x>=1024&&i<u.length-1){x/=1024;i++}return (i?x.toFixed(x>=10?0:1):x)+' '+u[i]}
 function toast(t){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove('on')},2600)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 
 function loadApps(){
   $('appSum').textContent='读取中…';
-  fetch('/api/apps',{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+  fetch('/api/apps'+location.search,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.ok) throw new Error(d.error||'读取失败');
-    APPS=d.apps||[];LOCAL=!!d.local;
-    $('mode').textContent=LOCAL?'本机 · 可直接安装':'局域网 · 点图标下载';
+    APPS=d.apps||[];LOCAL=!!d.local||HELPER;
+    $('mode').textContent=HELPER?'本机缓存 · 点开即用':(LOCAL?'本机 · 可直接安装':'局域网 · 点图标下载');
     $('mode').className='pill'+(LOCAL?'':' lan');
+    if(HELPER){
+      return fetch('/local/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(m){
+        APPS.forEach(function(a){var v=m[a.id];if(v)a.state=(v===a.version?'installed':'update');});
+        renderApps();
+      }).catch(function(){renderApps();});
+    }
     renderApps();
   }).catch(function(e){$('appSum').textContent='连不上果盘服务：'+e.message;$('grid').innerHTML='';});
+}
+function qs(o){return Object.keys(o).map(function(k){return k+'='+encodeURIComponent(o[k]==null?'':o[k])}).join('&')}
+function act(a,action){
+  if(HELPER) return fetch('/local/app?'+qs({id:a.id,url:a.installUrl,entry:a.entry,version:a.version,name:a.name,launch:1}),{cache:'no-store'}).then(function(r){return r.json()});
+  return fetch('/api/apps/action'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:action})}).then(function(r){return r.json()});
 }
 function actionLabel(a){
   if(a.state==='new') return LOCAL?'安装':'下载';
@@ -721,14 +742,14 @@ function renderApps(){
     var card=document.createElement('div');card.className='card';card.dataset.id=a.id;card.style.setProperty('--a',a.accent||'#3ba7ff');
     card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+'" onerror="this.style.opacity=0"></div>'+
       '<div><div class="nm">'+esc(a.name)+'<span class="ver">v'+esc(a.version)+'</span></div><div class="ds">'+esc(a.desc)+'</div></div></div>'+
-      '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span></div>';
+      '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+(LOCAL?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
     card.onclick=function(){ runApp(a,card); };
     g.appendChild(card);
   });
   var n=APPS.length,installed=APPS.filter(function(a){return a.state!=='new'}).length;
-  $('appSum').textContent=n+' 个应用 · 已安装 '+installed+(upd?' · '+upd+' 个可更新':'');
+  $('appSum').textContent=n+' 个应用 · 已安装 '+installed+(upd?' · '+upd+' 个可更新':'')+' · v2';
   var todo=APPS.filter(function(a){return a.id!=='guopan' && a.state!=='installed'});
-  if(LOCAL&&todo.length&&!AUTO) autoUpdate(todo);
+  if(LOCAL&&todo.length&&!AUTO){setTimeout(function(){autoUpdate(todo)},HELPER?1500:0)}
 }
 function runApp(a,card){
   if(!LOCAL){
@@ -747,8 +768,8 @@ function busy(card,text){
 }
 function openApp(a,card){
   busy(card,'启动中');
-  fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'open'})})
-   .then(function(r){return r.json()}).then(function(d){
+  act(a,'open')
+   .then(function(d){
      card.classList.remove('busy');
      if(!d.ok) throw new Error(d.error||'启动失败');
      card.querySelector('.go').innerHTML='已启动 <span class="arr">›</span>';
@@ -757,8 +778,8 @@ function openApp(a,card){
 }
 function installApp(a,card){
   busy(card,a.state==='new'?'下载安装中':'更新中');
-  fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'install'})})
-   .then(function(r){return r.json()}).then(function(d){
+  act(a,'install')
+   .then(function(d){
      card.classList.remove('busy');
      if(!d.ok) throw new Error(d.error||'安装失败');
      toast(a.name+' '+(a.state==='new'?'装好了，已启动':'已更新，已启动'));
@@ -771,11 +792,11 @@ function autoUpdate(list){
   AUTO=true;
   var done=0,i=0;
   function next(){
-    if(i>=list.length){AUTO=false;if(done)toast('已自动装好/更新 '+done+' 个应用');loadApps();return;}
+    if(i>=list.length){AUTO=false;if(done&&!HELPER)toast('已自动装好/更新 '+done+' 个应用');loadApps();return;}
     var a=list[i++];
     if(a.id==='guopan'){next();return;}
-    fetch('/api/apps/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:'update'})})
-     .then(function(r){return r.json()}).then(function(d){if(d&&d.ok)done++;setTimeout(next,300)})
+    act(a,'install')
+     .then(function(d){if(d&&d.ok)done++;setTimeout(next,300)})
      .catch(function(){setTimeout(next,300)});
   }
   next();
