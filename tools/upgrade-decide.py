@@ -46,6 +46,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--auto", action="store_true",
+                    help="工作日 08:00 窗口自动批准（2026-12-08 主公令；周末/非窗口仍只出提案）")
     a = ap.parse_args()
 
     cur = installed()
@@ -78,15 +80,26 @@ def main():
         _emit(a, result)
         return 0
 
-    # 2026-11-26 主公令：恢复"提案制"——判定结果只写提案，不自动批准
-    # （11.10 事故期间 policy-auto 自动批准导致无人确认就上了坏版本）
+    # 2026-12-08 主公令（覆盖 2026-11-26 提案制）：工作日 08:00 受控重启窗口内默认自动升级，
+    # 不再逐次人工批准；安全门仍全部保留（正式版 + 备份完整性 PASS + 重启体检 FAIL 0 + 失败自动回滚）。
+    # 周末/法定节假日由 restart-window.sh 的 date +%u 闸门拦截，本脚本也再判一次。
     approved = None
     try:
         approved = json.load(open(APPR, encoding="utf-8")).get("target")
     except Exception:
         approved = None
+    lt = time.localtime()
+    weekday = lt.tm_wday < 5                 # 0=周一 … 4=周五
+    in_window = 7 <= lt.tm_hour <= 10        # 只在 08:00 受控重启窗口内允许自动批准
+    if approved != latest and a.auto and weekday and in_window and not a.dry_run:
+        with open(APPR, "w", encoding="utf-8") as f:
+            json.dump({"target": latest, "approved_by": "auto-weekday-0800",
+                       "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, f, ensure_ascii=False)
+        approved = latest
+        result["auto_approved"] = True
     if approved == latest:
-        result.update(action="arm", reason="新版本 " + latest + " + 备份完整 + 已有批准")
+        reason = "新版本 " + latest + " + 备份完整 + 工作日 08:00 自动批准" if result.get("auto_approved") else "新版本 " + latest + " + 备份完整 + 已有批准"
+        result.update(action="arm", reason=reason)
         if not a.dry_run:
             with open(ARM, "w") as f:
                 f.write(latest + "\n")

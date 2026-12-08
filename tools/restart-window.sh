@@ -148,7 +148,7 @@ if [ "$H" = "200" ]; then
     say "备份完整性未通过 → 今日不升级"
     notify "【升级跳过】备份完整性未通过，今天只重启不升级。详见 state/work/backup-integrity.log"
   else
-    DEC=$(timeout 180 python3 "$W/tools/upgrade-decide.py" 2>&1 | head -1)
+    DEC=$(timeout 180 python3 "$W/tools/upgrade-decide.py" --auto 2>&1 | head -1)
     say "$DEC"
     case "$DEC" in
       *arm*)
