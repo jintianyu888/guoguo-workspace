@@ -347,10 +347,19 @@ def check():
         print("红：无评分历史 state/upgrade/score-history.jsonl")
         return 1
     last = rows[-1]
-    if not os.path.exists(last.get("report", "")):
-        print(f"红：最新评分记录指向的报告不存在：{last.get('report')}")
+    rp = last.get("report", "")
+    if not os.path.exists(rp):
+        print(f"红：最新评分记录指向的报告不存在：{rp}")
         return 1
-    print(f"绿：最新升级报告存在（{last.get('to')}，总分 {last.get('total')}）")
+    body = open(rp, encoding="utf-8", errors="ignore").read()
+    if "这版变化" not in body:
+        print(f"红：报告缺少「这版变化」段（主公 2026-12-08 令）：{rp}")
+        return 1
+    sp = os.path.join(REPORTS, f"upgrade-report-{last.get('to')}.summary.txt")
+    if not os.path.exists(sp) or "【重点】" not in open(sp, encoding="utf-8", errors="ignore").read():
+        print(f"红：飞书摘要缺失或没有【重点】变化说明：{sp}")
+        return 1
+    print(f"绿：最新升级报告含变化段与飞书摘要（{last.get('to')}，总分 {last.get('total')}）")
     return 0
 
 
