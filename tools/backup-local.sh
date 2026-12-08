@@ -36,11 +36,25 @@ if [ -z "$F" ]; then echo "=== $(date '+%F %T') 未找到归档 ===" >> "$LOG"; 
 B=$(basename "$F"); S=$(stat -c%s "$F")
 echo "=== $(date '+%F %T') 打包完成 $B ($S 字节)，先落 X 盘 ===" >> "$LOG"
 mkdir -p /mnt/x/openclaw-backups
-if cp -f "$F" "/mnt/x/openclaw-backups/$B.part" && mv -f "/mnt/x/openclaw-backups/$B.part" "/mnt/x/openclaw-backups/$B"; then
-  XS=$(stat -c%s "/mnt/x/openclaw-backups/$B" 2>/dev/null || echo 0)
+XP="/mnt/x/openclaw-backups/$B.part"; XT="/mnt/x/openclaw-backups/$B"
+# 可续传拷贝：cp 在 9p 断连时整段进度丢失（2026-12-09 事故），改为 rsync 续传 3 次，
+# 仍不齐则用 dd 从已有 .part 的字节偏移补齐（.part 是顺序前缀，可安全追加）。
+xcopy_ok=0
+for i in 1 2 3; do
+  rsync -a --partial --append-verify --inplace "$F" "$XP" >/dev/null 2>&1
+  [ "$(stat -c%s "$XP" 2>/dev/null || echo 0)" = "$S" ] && { xcopy_ok=1; break; }
+  off=$(stat -c%s "$XP" 2>/dev/null || echo 0)
+  if [ "$off" -gt 0 ] && [ "$off" -lt "$S" ]; then
+    dd if="$F" of="$XP" bs=8M skip=$off seek=$off iflag=skip_bytes oflag=seek_bytes conv=notrunc status=none
+    [ "$(stat -c%s "$XP" 2>/dev/null || echo 0)" = "$S" ] && { xcopy_ok=1; break; }
+  fi
+  echo "X 拷贝第 $i 次未完成（off=$off）" >> "$LOG"; sleep 30
+done
+if [ "$xcopy_ok" = "1" ] && mv -f "$XP" "$XT"; then
+  XS=$(stat -c%s "$XT" 2>/dev/null || echo 0)
   if [ "$XS" != "$S" ]; then echo "=== X 盘大小不符 $XS != $S ===" >> "$LOG"; exit 1; fi
   echo "✅ 第一份已落 X 盘: $B" >> "$LOG"
-else echo "=== 复制到 X 失败 ===" >> "$LOG"; exit 1; fi
+else echo "=== 复制到 X 失败（.part 保留可续传）===" >> "$LOG"; exit 1; fi
 echo "=== $(date '+%F %T') 再落 D 盘 ===" >> "$LOG"
 if cp -f "$F" "$OUT/$B.part" && mv -f "$OUT/$B.part" "$OUT/$B"; then
   DS=$(stat -c%s "$OUT/$B" 2>/dev/null || echo 0)
