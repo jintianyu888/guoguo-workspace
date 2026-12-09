@@ -413,3 +413,15 @@ COMMON:END -->
 - 文件不存在时按 state/tasks/tasks.db 与 state/work/ 最新日志自行恢复，并说明「无摘要文件，已从账本恢复」。
 - 该文件每晚 23:45 由 oc-butler-rollover.timer 自动重写；果果主会话也写摘要但不重置。
 - 违反判定：新会话首条回复没提到任何上一次的具体事项 → 记入 state/work/rule-violations.jsonl。
+
+## 桌面纪律（2026-12-09 主公令 · 死规则 R72）
+- **A/B/C 机桌面是主公的私人桌面：禁止我们在桌面上新增任何图标、快捷方式、exe 副本**。新功能一律进果盘（应用中心）或开始菜单；确实需要放桌面，先在对话里请示，得到明确同意才放，并当场登记进 state/desktop/allowlist.json。
+- 已清理：B 机「P2S 打印监控」、A 机「果核」快捷方式（都移到 C:\ProgramData\desktop-removed\，可随时还原）。
+- 机器稽核：`python3 tools/desktop-policy-check.py`（A 桌面只能有「果盘.lnk」，其它任何多出的图标即 FAIL）；清单真源 state/desktop/allowlist.json。
+- **2026-12-09 追加（R73）**：桌面只留一个「果盘」入口；**只归集咱们自建的软件/工具/急救包**到 D:\果盘（应用=自制软件，工具=急救包与维护脚本）。主公自己的第三方软件与快捷方式（千问办公、豆包工作、MPC-HC、Strata、SVP、本机文档等）一律不归集、不搬动、不代管。
+
+## GUI 启动铁律（2026-12-09 主公令·硬性）
+- **禁止**用 node system.run / 远程会话启动任何 GUI（果盘、果核、机况、Edge 窗口）：会落在 session 0，窗口看不见却占住单实例锁，主公双击就没反应。
+- 需要开窗口只能：①主公自己双击 ②`schtasks /IT` 交互式任务 ③登录启动项。
+- **不设轮询任务（2026-12-09 主公令）**：禁止为这类问题加「每 N 分钟检查」的计划任务，机器上不许堆无效任务。
+- 按需脚本：`C:\ProgramData\guopan-guard\guopan-guard.ps1`（A/B 留档，不注册任何计划任务），真出残留时手动跑一次即可；清 session0/无窗口实例与残留 Singleton 锁，日志同级 guard.log。

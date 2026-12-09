@@ -25,67 +25,78 @@ PAGE = r"""<!doctype html><html lang=zh-CN><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>机况</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--line:#243040;--text:#e6edf3;--sub:#8b98a5;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--bar:#1f6feb}
+:root{--bg:#0a0e14;--line:#1e2a38;--text:#e8eef6;--sub:#7d8ea3;--ok:#3ddc84;--warn:#ffb020;--bad:#ff5d5d}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-.wrap{max-width:1180px;margin:0 auto;padding:18px 16px 40px}
-h1{font-size:20px;margin:0 0 2px}
-.sub{color:var(--sub);font-size:12px;margin-bottom:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#16202c 0%,#0a0e14 60%);color:var(--text);font:14px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:26px 18px 60px}
+header{display:flex;align-items:baseline;gap:12px;margin-bottom:20px}
+h1{font-size:26px;letter-spacing:.5px;margin:0;font-weight:700}
+.sum{color:var(--sub);font-size:13px}
+.sum b{color:var(--text);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+.card{position:relative;background:linear-gradient(180deg,#141c27,#0f1620);border:1px solid var(--line);border-radius:16px;padding:16px 18px 14px;overflow:hidden}
+.card:before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ac)}
 .card.off{opacity:.55}
-.hd{display:flex;align-items:center;gap:8px;margin-bottom:10px}
-.name{font-size:17px;font-weight:600}
+.hd{display:flex;align-items:center;gap:9px}
+.name{font-size:17px;font-weight:650}
 .host{color:var(--sub);font-size:12px}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--bad)}
-.dot.on{background:var(--ok)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 3px rgba(255,93,93,.12)}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,132,.14)}
 .sp{flex:1}
 .st{font-size:12px;color:var(--sub)}
-.row{margin:7px 0}
-.lbl{display:flex;justify-content:space-between;font-size:12.5px;color:var(--sub);margin-bottom:3px}
-.val{color:var(--text)}
-.bar{height:7px;background:#0b1220;border-radius:99px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--bar);width:0}
+.big{display:flex;gap:18px;margin:14px 0 6px}
+.big div{flex:1}
+.big b{display:block;font-size:30px;font-weight:700;line-height:1.1;letter-spacing:.5px}
+.big b small{font-size:13px;color:var(--sub);font-weight:500;margin-left:2px}
+.big span{font-size:11.5px;color:var(--sub);letter-spacing:.4px}
+.bar{height:5px;border-radius:99px;background:#0a1118;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--ac);border-radius:99px}
 .bar i.w{background:var(--warn)}.bar i.b{background:var(--bad)}
-.tile{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.tile div{background:#0b1220;border:1px solid var(--line);border-radius:10px;padding:7px 9px}
-.tile b{display:block;font-size:15px;font-weight:600}
-.tile span{font-size:11px;color:var(--sub)}
-.none{color:var(--sub);font-size:12.5px;margin-top:8px}
+.rows{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:3px 0}
+.row em{color:var(--sub);font-style:normal}
+.row span{color:var(--text)}
+.none{color:var(--sub);font-size:12.5px;margin-top:12px;line-height:1.7}
+.foot{margin-top:14px;color:#4d5d70;font-size:11.5px;text-align:center}
 </style></head><body><div class=wrap>
-<h1>机况</h1><div class=sub id=sum>读取中…</div>
-<div class=grid id=grid></div></div>
+<header><h1>机况</h1><div class=sum id=sum>读取中…</div></header>
+<div class=grid id=grid></div>
+<div class=foot>每 3 秒刷新 · 采集间隔 5–10 秒</div></div>
 <script>
-var LBL={A:'A 机 · 果果主机',B:'B 机 · 台式机',C:'C 机 · 库房',D:'D 机 · 笔记本',E:'E 机 · 老机'};
-function pct(x){return (x==null||isNaN(x))?'—':(Math.round(x*10)/10)+'%'}
-function gb(b){return (b/1073741824).toFixed(1)+'G'}
+var LBL={A:'A 机 · 果果主机',B:'B 机 · 台式机',C:'C 机 · 库房',D:'D 机 · 笔记本'};
+var AC={A:'#4c9aff',B:'#3ddc84',C:'#ffb020',D:'#a371f7'};
+function pct(x){return (x==null||isNaN(x))?'—':(Math.round(x*10)/10)}
+function gb(b){return b==null?'—':(b/1073741824).toFixed(b>=107374182400?0:1)+'G'}
 function cls(p){return p>=90?'b':(p>=70?'w':'')}
-function bar(p){return '<div class=bar><i class="'+cls(p)+'" style="width:'+Math.max(0,Math.min(100,p||0))+'%"></i></div>'}
+function bar(p){return '<div class=bar><i class="'+cls(p||0)+'" style="width:'+Math.max(0,Math.min(100,p||0))+'%"></i></div>'}
+function ago(ts){var s=Math.max(0,Math.round(Date.now()/1000-ts));return s<60?s+' 秒前':Math.round(s/60)+' 分钟前'}
+function up(sec){if(!sec)return '—';var d=Math.floor(sec/86400);var h=Math.floor(sec%86400/3600);return d?(d+' 天 '+h+' 小时'):(h?(h+' 小时'):(Math.floor(sec/60)+' 分钟'))}
 function render(d){
   var g=document.getElementById('grid');g.innerHTML='';
-  var order=['A','B','C','D','E'];
-  var keys=Object.keys(d.machines||{});
-  var names=order.filter(function(k){return k!=='E'||keys.indexOf(k)>=0});
-  keys.forEach(function(k){if(names.indexOf(k)<0)names.push(k)});
+  var order=['A','B','C','D'];var keys=Object.keys(d.machines||{});
+  var names=order.filter(function(k){return keys.indexOf(k)>=0});keys.forEach(function(k){if(names.indexOf(k)<0)names.push(k)});
   var on=0;
   names.forEach(function(k){
-    var m=d.machines[k]||{}, alive=m.alive;
-    if(alive)on++;
-    var c=document.createElement('div');c.className='card'+(alive?'':' off');
-    var h='<div class=hd><span class="dot'+(alive?' on':'')+'"></span><div><div class=name>'+(LBL[k]||k)+'</div><div class=host>'+(m.host||'')+(m.ip?' · '+m.ip:'')+'</div></div><div class=sp></div><div class=st>'+(alive?'在线':'未上报')+'</div></div>';
-    if(!alive){h+='<div class=none>这台没开机或没装采集器，不出数据。</div>'}
+    var m=d.machines[k]||{},alive=m.alive;if(alive)on++;
+    var ac=AC[k]||'#4c9aff';
+    var c=document.createElement('div');c.className='card'+(alive?'':' off');c.style.setProperty('--ac',ac);
+    var h='<div class=hd><span class="dot'+(alive?' on':'')+'"></span><div><div class=name>'+(LBL[k]||k)+'</div><div class=host>'+((m.host||'')+(m.ip&&m.ip!=='127.0.0.1'&&m.ip!=='::1'?' · '+m.ip:''))+'</div></div><div class=sp></div><div class=st>'+(alive?'在线':'未上报')+'</div></div>';
+    if(!alive){h+='<div class=none>采集器没有上报数据。<br>上次收到：'+(m.ts?ago(m.ts):'从没收到过')+'</div>'}
     else{
       var cpu=m.cpu||{},mem=m.mem||{},disks=m.disk||[],gpus=m.gpu||[],temps=m.temps||{};
-      h+='<div class=row><div class=lbl><span>CPU</span><span class=val>'+pct(cpu.pct)+(cpu.cores?(' · '+cpu.cores+' 核'):'')+'</span></div>'+bar(cpu.pct)+'</div>';
-      var mp=mem.total?100*(mem.used/mem.total):0;
-      h+='<div class=row><div class=lbl><span>内存</span><span class=val>'+(mem.total?(gb(mem.used)+' / '+gb(mem.total)):'—')+'</span></div>'+bar(mp)+'</div>';
-      if(disks.length){h+='<div class=row><div class=lbl><span>磁盘</span><span class=val>'+disks.map(function(x){return (x.mount||'')+' '+(x.total?(gb(x.free)+' 可用 / '+gb(x.total)):'—')}).join(' · ')+'</span></div></div>'}
-      if(gpus.length){gpus.forEach(function(gp){h+='<div class=row><div class=lbl><span>GPU '+(gp.name||'')+'</span><span class=val>'+(gp.util!=null?pct(gp.util):'—')+(gp.memTotal?(' · '+gb(gp.memUsed||0)+' / '+gb(gp.memTotal)):'')+'</span></div>'+(gp.util!=null?bar(gp.util):'')+'</div>'});}else{h+='<div class=row><div class=lbl><span>GPU</span><span class=val>未采集</span></div></div>'}
-      h+='<div class=tile><div><b>'+(temps.cpu!=null?(Math.round(temps.cpu)+'°C'):'—')+'</b><span>CPU 温度</span></div><div><b>'+(temps.gpu!=null?(Math.round(temps.gpu)+'°C'):'—')+'</b><span>GPU 温度</span></div></div>';
+      var mp=mem.total?100*mem.used/mem.total:0;
+      h+='<div class=big><div><b>'+pct(cpu.pct)+'<small>%</small></b><span>CPU'+(cpu.cores?' · '+cpu.cores+' 核':'')+'</span>'+bar(cpu.pct)+'</div>'+
+         '<div><b>'+pct(mp)+'<small>%</small></b><span>内存 '+gb(mem.used)+' / '+gb(mem.total)+'</span>'+bar(mp)+'</div></div>';
+      var rows='';
+      disks.forEach(function(x){rows+='<div class=row><em>磁盘 '+(x.mount||'')+'</em><span>'+gb(x.free)+' 可用 / '+gb(x.total)+'</span></div>'});
+      gpus.forEach(function(gp){rows+='<div class=row><em>GPU '+(gp.name||'')+'</em><span>'+(gp.util!=null?pct(gp.util)+'%':'—')+(gp.memTotal?(' · '+gb(gp.memUsed||0)+'/'+gb(gp.memTotal)):'')+'</span></div>'});
+      if(temps.cpu!=null||temps.gpu!=null){rows+='<div class=row><em>温度</em><span>'+(temps.cpu!=null?('CPU '+Math.round(temps.cpu)+'°C'):'')+(temps.gpu!=null?((temps.cpu!=null?' · ':'')+'GPU '+Math.round(temps.gpu)+'°C'):'')+'</span></div>'}
+      rows+='<div class=row><em>已开机</em><span>'+up(m.upSec)+'</span></div>';
+      if(rows)h+='<div class=rows>'+rows+'</div>';
     }
     c.innerHTML=h;g.appendChild(c);
   });
-  document.getElementById('sum').textContent='在线 '+on+' / '+names.length+' 台 · 更新 '+new Date().toLocaleTimeString();
+  document.getElementById('sum').innerHTML='<b>'+on+' / '+names.length+'</b> 台在线 · 更新 '+new Date().toLocaleTimeString();
 }
 function tick(){fetch('api/state',{cache:'no-store'}).then(function(r){return r.json()}).then(render).catch(function(){document.getElementById('sum').textContent='连不上机况服务'})}
 tick();setInterval(tick,3000);
