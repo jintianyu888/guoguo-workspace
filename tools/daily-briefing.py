@@ -232,6 +232,33 @@ def build(slot):
     if late:
         L.append("\n⚠ 逾期未完成 %d 项：%s" % (len(late), "、".join("#%d" % r["no"] for r in late[:8])))
 
+    # 通知粗筛（2026-12-09 主公令）：本地模型预排，零 token；只出候选文件，正文以核实后为准
+    if slot in ("noon", "evening"):
+        try:
+            _r = subprocess.run(["python3", os.path.join(WS, "tools/local-triage.py"), "--last", "25"],
+                                capture_output=True, text=True, timeout=120)
+            _t = (_r.stdout or "").strip()
+            if _t:
+                _f = os.path.join(WS, "state/work/triage-latest.md")
+                os.makedirs(os.path.dirname(_f), exist_ok=True)
+                open(_f, "w", encoding="utf-8").write(_t + "\n")
+                _n = _i = 0
+                _in = False
+                for _ln in _t.splitlines():
+                    if _ln.startswith("【需处理】"):
+                        _in = True
+                        continue
+                    if _ln.startswith("【仅知会】"):
+                        _in = False
+                    if _ln.strip()[:1].isdigit():
+                        _i += 1
+                        if _in:
+                            _n += 1
+                L.append("\n▍通知粗筛")
+                L.append("· 本地预排 %d 项待处理、%d 条仅知会，存 state/work/triage-latest.md（待核实，不进正文）" % (_n, _i - _n))
+        except Exception:
+            pass
+
     if slot == "evening":
         L.append("\n明日 08:00 前我会把新计划发你；有异议直接回我。")
     elif slot == "morning":

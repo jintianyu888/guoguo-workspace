@@ -49,7 +49,7 @@ def run(model, prompt, images=None, npred=128):
         t0 = time.time(); d = post("/api/generate", p2); wall = time.time() - t0
     ec, ed = d.get("eval_count", 0), d.get("eval_duration", 1) / 1e9
     pc, pd = d.get("prompt_eval_count", 0), d.get("prompt_eval_duration", 1) / 1e9
-    return {"gen_tps": round(ec / ed, 1) if ed else 0,
+    return {"gen_tps": round(min(ec / ed, 2000.0), 1) if ed and ed > 0.01 else 0,
             "prefill_tps": round(pc / pd, 1) if pd else 0,
             "load_s": round(d.get("load_duration", 0) / 1e9, 1),
             "first_token_s": round(wall - ed, 2),

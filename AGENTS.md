@@ -56,6 +56,7 @@
 - 桌面唯一入口：果果助手.bat v2.1.0（查看/办事/维护三分区，危险项二次确认），WSL 侧分发器 tools/console-cmd.sh；版本台账 state/desktop-console/version.json
 - 网关外自救：tools/desktop-rescue.sh + tools/safe-restart-gateway.sh；网关卡死时仍可用
 - 看板：tools/dashboard-gen.py + tools/dashboard-serve.py（127.0.0.1:18810，请求即重生成）
+- **ollama 升级成对（2026-12-09 主公令 · R71，A/B 都管）**：A 机用 linux 主包（自带 cuda_v12/v13）；B 机 AMD 必须在主包上叠**同版本** `ollama-windows-amd64-rocm.zip`（安装包只带 CUDA，少了它直接掉回 CPU）。升前 `python3 tools/ollama-upgrade-check.py <版本> [--platform linux]` 验配套包在；升后 `--record <版本> --host A|B --dir <目录>` 记 `state/work/ollama-upgrades.jsonl`；`python3 tools/ollama-rocm-check.py` 每日闸门核 A+B（版本=台账 + 显存 >0）。
 - 任务账本 state/tasks/tasks.json 为唯一真源；页脚任务区由此渲染
 
 - 模型日检：`oc-model-sweep.timer` 每日 04:30 零 token 轮测 B 机全部本地模型（`tools/model-sweep.py`，实测口径 128 token 中文+视觉）；结果落 `state/work/model-bench-b.md`，有新模型或失败才推飞书。手动：`python3 tools/model-sweep.py --dry` 看排队、`--force 模型名` 单测。
