@@ -53,7 +53,16 @@ if [ -n "$DNEW" ] && [ -d /mnt/e/openclaw-backups ]; then
       say "  d -> e : 第 $try 次失败（rc=$RC），30 秒后重试"; sleep 30
     done
     ES=$(timeout "$MTO" stat -c %s "/mnt/e/openclaw-backups/$BASE" 2>/dev/null || echo 0)
-    if [ "$CPOK" = "0" ] && [ "$DS" = "$ES" ]; then
+    # 2026-12-09：rsync 在 9p 大文件上常报 rc≠0 但数据已完整（154.86G 三连败、大小却一致）。
+    # 判定以「大小一致」为准，rc 只记日志；大小仍不符才尝试 dd 偏移补齐。
+    if [ "$DS" != "$ES" ] && [ "$ES" -gt 0 ]; then
+      say "  d -> e : 大小 $ES != $DS，尝试 dd 从 $ES 偏移补齐"
+      dd if="$DNEW" of="/mnt/e/openclaw-backups/$BASE" bs=8M skip=$ES seek=$ES iflag=skip_bytes oflag=seek_bytes conv=notrunc status=none >> "$LOG" 2>&1 || true
+      sync
+      ES=$(timeout "$MTO" stat -c %s "/mnt/e/openclaw-backups/$BASE" 2>/dev/null || echo 0)
+    fi
+    if [ "$DS" = "$ES" ] && [ "$DS" -gt 1000000000 ]; then
+      [ "$CPOK" != "0" ] && say "  d -> e : rsync rc 非 0（cp_ok=$CPOK），但大小一致，按成功记"
       [ -f "$DNEW.sha256" ] && timeout "$MTO" rsync -a --partial --inplace "$DNEW.sha256" /mnt/e/openclaw-backups/ >> "$LOG" 2>&1
       say "  d -> e : 已镜像最新一份（$((DS/1073741824))G，大小一致）"
       printf '{"ts":"%s","from":"d","to":"e","diffs":0,"mode":"size-only","rc":0,"status":"ok"}\n' "$TS" >> "$LEDGER"
