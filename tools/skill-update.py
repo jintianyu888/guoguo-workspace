@@ -53,17 +53,28 @@ def main():
     src = open(path, encoding='utf-8').read()
     today = time.strftime('%Y-%m-%d')
 
-    # 1) 版本 +1（没有就补）
-    m = re.search(r'^version:\s*(\d+)$', src, re.M)
-    ver = int(m.group(1)) + 1 if m else 2
+    # 1) 版本号升一位（semver：默认 patch +1；--minor/--major 可指定）
+    bump = 'patch'
+    if '--minor' in args: bump = 'minor'
+    if '--major' in args: bump = 'major'
+    m = re.search(r'^version:\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$', src, re.M)
     if m:
-        src = re.sub(r'^version:\s*\d+$', 'version: %d' % ver, src, count=1, flags=re.M)
+        a_, b_, c_ = int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0)
     else:
-        src = src.replace('---' + chr(10), '---' + chr(10) + 'version: %d' % ver + chr(10), 1)
+        a_, b_, c_ = 1, 0, 0
+    prev_s = '%d.%d.%d' % (a_, b_, c_)
+    if bump == 'major': a_ += 1; b_, c_ = 0, 0
+    elif bump == 'minor': b_ += 1; c_ = 0
+    else: c_ += 1
+    ver_s = '%d.%d.%d' % (a_, b_, c_)
+    if m:
+        src = re.sub(r'^version:.*$', 'version: ' + ver_s, src, count=1, flags=re.M)
+    else:
+        src = src.replace('---' + chr(10), '---' + chr(10) + 'version: ' + ver_s + chr(10), 1)
     if re.search(r'^updated:', src, re.M):
         src = re.sub(r'^updated:.*$', 'updated: ' + today, src, count=1, flags=re.M)
     else:
-        src = src.replace('version: %d' % ver, 'version: %d' % ver + chr(10) + 'updated: ' + today, 1)
+        src = src.replace('version: ' + ver_s, 'version: ' + ver_s + chr(10) + 'updated: ' + today, 1)
 
     # 2) 追加条目到指定小节末尾
     entry = '- %s：%s' % (today, text)
@@ -80,7 +91,7 @@ def main():
     hd = os.path.join(HIST, name)
     os.makedirs(hd, exist_ok=True)
     stamp = time.strftime('%Y%m%d-%H%M%S')
-    shutil.copy(path, os.path.join(hd, 'v%d-%s.md' % (ver - 1, stamp)))
+    shutil.copy(path, os.path.join(hd, 'v%s-%s.md' % (prev_s, stamp)))
 
     open(path, 'w', encoding='utf-8').write(src)
 
@@ -97,7 +108,17 @@ def main():
                        capture_output=True, timeout=30)
     except Exception:
         pass
-    print('✅ %s → v%d（%s 追加 1 条），旧版存 .history/%s/' % (name, ver, section, name))
+    sid = ''
+    try:
+        import subprocess
+        subprocess.run(['python3', '/home/j/.openclaw/workspace/tools/skill-id.py', 'sync'],
+                       capture_output=True, timeout=30)
+        out = subprocess.run(['python3', '/home/j/.openclaw/workspace/tools/skill-id.py', 'show', name],
+                             capture_output=True, text=True, timeout=30).stdout.strip()
+        sid = out.split()[0] if out else ''
+    except Exception:
+        pass
+    print('✅ %s（%s）→ v%s（%s 追加 1 条），旧版存 .history/%s/' % (name, sid or '未编号', ver_s, section, name))
     print('   如果这条是新领域的做法，顺手把 description 或步骤也改一下')
     return 0
 

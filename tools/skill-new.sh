@@ -29,7 +29,10 @@ case "$cmd" in
     [ -f "$src" ] || src="$SHARED/$n/SKILL.md"
     validate "$src" || exit 3
     mkdir -p "$SHARED/$n" && cp "$src" "$SHARED/$n/SKILL.md"
-    echo "已发布 → $SHARED/$n （各管家下个会话可见）"
+    python3 /home/j/.openclaw/workspace/tools/skill-id.py assign >/dev/null 2>&1
+    python3 /home/j/.openclaw/workspace/tools/skill-id.py sync >/dev/null 2>&1
+    _idv=$(python3 /home/j/.openclaw/workspace/tools/skill-id.py show "$n" 2>/dev/null)
+    echo "已发布 → $SHARED/$n （编号 ${_idv:-未登记}｜各管家下个会话可见）"
     ;;
   --check)
     n="${2:-}"; validate "/tmp/skill-$n/SKILL.md" || validate "$SHARED/$n/SKILL.md"; exit $?
@@ -44,6 +47,7 @@ case "$cmd" in
 ---
 name: $name
 description: $desc
+id: $(python3 /home/j/.openclaw/workspace/tools/skill-id.py next 2>/dev/null)
 version: 1.0.0
 updated: $(date +%Y-%m-%d)
 tags: []

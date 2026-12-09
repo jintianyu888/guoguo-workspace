@@ -6,6 +6,8 @@
 动作: 写 state/work/node-flap.json，首次触发推飞书（同一节点每小时最多 1 条）。
 """
 import re,json,os,time,glob,subprocess,sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from msgfmt import render
 WS='/home/j/.openclaw/workspace'
 LOG_DIR=os.path.expanduser('~/.openclaw/logs')
 STATE=os.path.join(WS,'state/work/node-flap.json')
@@ -60,7 +62,7 @@ def main():
         if time.time()-last.get(b['name'],0)<3600: continue
         last[b['name']]=time.time()
         vs='/'.join(f"{v}×{c}" for v,c in b['versions'].items())
-        msg.append(f"⚠ 节点 {b['name']} 一小时内掉线重连 {b['count']} 次（版本 {vs}）。重连这么多说明连接不稳，我会去查是网络还是进程被顶掉。")
+        msg.append(render('alert', f"{b['name']} 一小时内掉线重连 {b['count']} 次", [f"版本分布 {vs}", "连接不稳：先查是同名双实例互踢还是网络抖动，处理完回报后复核"], source='python3·node-flap-check', owner='main'))
     json.dump(last,open(STATE+'.notified','w'))
     for b in bad:
         print(f"BAD {b['name']} count={b['count']} versions={b['versions']}")

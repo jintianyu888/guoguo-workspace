@@ -20,6 +20,7 @@ echo "[$(date "+%F %T")] $msg" >> "$LOG"
 echo "{\"ts\":\"$(date "+%F %T")\",\"count\":${cnt}}" >> "$W/state/alerts/deadman.jsonl"
 if [ -s "$WH" ]; then
   url=$(head -n 1 "$WH" | tr -d "\r\n")
+  msg=$(printf '%s' "$msg" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "notify-deadman·自动" "维护管家(maint)" 2>/dev/null)
   payload=$(python3 -c "import json,sys;print(json.dumps({\"msg_type\":\"text\",\"content\":{\"text\":sys.argv[1]}}))" "$msg")
   if curl -s -m 10 -X POST -H "Content-Type: application/json" -d "$payload" "$url" >/dev/null 2>&1; then
     echo "  resent via webhook OK" >> "$LOG"

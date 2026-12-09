@@ -30,7 +30,7 @@ PYL
   ) 8>>"$(dirname "$ALED")/.lock"
 }
 
-payload(){ python3 -c 'import json,sys;print(json.dumps({"msg_type":"text","content":{"text":sys.argv[1]}},ensure_ascii=False))' "$1"; }
+payload(){ local _t; _t=$(printf '%s' "$1" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "shutdown-alert·自动" "维护管家(maint)" 2>/dev/null); [ -n "$_t" ] && set -- "$_t"; python3 -c 'import json,sys;print(json.dumps({"msg_type":"text","content":{"text":sys.argv[1]}},ensure_ascii=False))' "$1"; }
 
 direct(){  # $1=标题 $2=正文 → 0 成功
   local url p

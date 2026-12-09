@@ -114,7 +114,9 @@ if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
     work) _srcl="干活管家(work)" ;;
     model) _srcl="模型管家(model)" ;;
     main) _srcl="果果(main)" ;;
-    "") _pn=$(cat /proc/$PPID/comm 2>/dev/null); _srcl="${_pn:-unknown}·自动" ;;
+    "") _cmdline=$(tr '\0' ' ' < /proc/$PPID/cmdline 2>/dev/null)
+        _scr=$(printf '%s' "$_cmdline" | awk '{for(i=1;i<=NF;i++) if($i ~ /\.py$/){print $i; exit}}')
+        if [ -n "$_scr" ]; then _srcl=$(basename "$_scr")·自动; else _pn=$(cat /proc/$PPID/comm 2>/dev/null); _srcl="${_pn:-unknown}·自动"; fi ;;
     *) _srcl="$_FROMREF" ;;
   esac
   case "$_BELONGREF" in
@@ -129,6 +131,12 @@ if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
   MSG="$MSG
 —— 出处：$_srcl｜归属：$_ownl"
 fi
+# ── 2026-12-10 主公令：统一消息格式（图标/标题/要点/来源行）──
+if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
+  _NMSG=$(printf '%s' "$MSG" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "${_srcl:-自动脚本}" "${_ownl:-未标注}" 2>/dev/null)
+  [ -n "$_NMSG" ] && MSG="$_NMSG"
+fi
+if [ "${NOTIFY_DRY:-0}" = "1" ]; then printf '%s\n' "$MSG"; exit 0; fi
 # ── 额度页登录类噪音拦截（2026-11-07 主公令）──
 # 判定：同时出现「额度页」和 登录/login/扫码 → 纯噪音，只记日志不推送
 case "$MSG" in

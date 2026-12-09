@@ -13,6 +13,7 @@ mkdir -p "$OUTD"
 # webhook 地址放 /home/j/.config/feishu-alert-webhook（600 权限，一行 URL），不进聊天、不进配置
 send_alert() {
   local msg="【告警】$1" url payload
+  local _n; _n=$(printf '%s' "$msg" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "stability-check·自动" "维护管家(maint)" 2>/dev/null); [ -n "$_n" ] && msg="$_n"
   local f=/home/j/.config/feishu-alert-webhook
   if [ -s "$f" ]; then
     url=$(head -n 1 "$f" | tr -d '\r\n')

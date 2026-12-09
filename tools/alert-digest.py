@@ -23,7 +23,9 @@ BENIGN = ('正常排队',)
 
 
 def clean_tail(t):
-    return re.sub(r'\n?—— 出处：.*$', '', t or '').strip()
+    t = re.sub(r'\n?—— 出处：.*$', '', t or '')
+    t = re.sub(r'\n?—来源 .*$', '', t)
+    return t.strip()
 
 
 def parse_bullets(text):
