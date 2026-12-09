@@ -53,6 +53,9 @@ def butler_idle():
     """工作区 3 小时无文件变化 + 该管家无新回执 → 空转候选"""
     idle = []
     base = '/home/j/openclaw-workspaces'
+    # 2026-12-09：按管家节奏给阈值——maint 白天只有零星 cron（12:44 自审→21:00 假绿扫描），3 小时阈值天天误报；
+    # 其余管家保持 3 小时。只影响 💤 提示，不影响 🔴 判定。
+    TH = {'maint': 8 * 3600}
     cutoff = time.time() - 3 * 3600
     # 只看现役管家；休眠/归档目录不参与（2026-11-08：13 个管家已标 dormant，报了只会变噪音）
     ACTIVE = {'maint', 'backup', 'model', 'work', 'hermess'}
@@ -67,8 +70,8 @@ def butler_idle():
             for f in files[:200]:
                 try: newest = max(newest, os.path.getmtime(os.path.join(root, f)))
                 except Exception: pass
-            if newest > cutoff: break
-        if newest and newest < cutoff:
+            if newest > time.time() - TH.get(name, 3 * 3600): break
+        if newest and newest < time.time() - TH.get(name, 3 * 3600):
             idle.append({'butler': name, 'idle_h': round((time.time() - newest) / 3600, 1)})
     return idle
 

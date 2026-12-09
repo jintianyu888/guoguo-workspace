@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # guopan.py - 果盘：应用中心 + 局域网文件盘
 import hashlib
+import hmac
 import http.server
 import ipaddress
 import json
@@ -286,6 +287,65 @@ def is_local(h):
         return False
 
 
+
+# ---------------- auth (password unlock) ----------------
+AUTH_FILE = os.path.expanduser(os.environ.get('GUOPAN_AUTH', '~/.openclaw/workspace/state/guopan-auth.json'))
+
+
+def _auth_load():
+    try:
+        with open(AUTH_FILE, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _auth_save(d):
+    os.makedirs(os.path.dirname(AUTH_FILE), exist_ok=True)
+    tmp = AUTH_FILE + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(d, f)
+    os.replace(tmp, AUTH_FILE)
+
+
+def _hash_pw(pw, salt):
+    return hashlib.pbkdf2_hmac('sha256', pw.encode(), bytes.fromhex(salt), 200000).hex()
+
+
+def _token(auth, days=30):
+    exp = int(time.time() + days * 86400)
+    sig = hmac.new(auth['secret'].encode(), ('ok|%d' % exp).encode(), hashlib.sha256).hexdigest()
+    return '%d.%s' % (exp, sig)
+
+
+def _token_ok(auth, tok):
+    try:
+        exp, sig = tok.split('.', 1)
+        if int(exp) < time.time():
+            return False
+        want = hmac.new(auth['secret'].encode(), ('ok|%s' % exp).encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(want, sig)
+    except Exception:
+        return False
+
+
+LOGIN_TPL = """<!doctype html><html lang=zh-CN><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>果盘</title>
+<style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+background:radial-gradient(900px 500px at 30% 0%,#16202c,#0a0e14);color:#e8eef6;
+font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+.box{width:320px;background:#131a24;border:1px solid #1e2a38;border-radius:18px;padding:26px 24px}
+h1{margin:0 0 4px;font-size:20px}.sub{color:#7d8ea3;font-size:12.5px;margin-bottom:16px}
+input{width:100%;box-sizing:border-box;background:#0b1118;border:1px solid #243040;color:#e8eef6;
+border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:10px}
+button{width:100%;padding:11px;border:0;border-radius:10px;background:#2f7fe0;color:#fff;font-size:15px;cursor:pointer}
+button:hover{background:#3b8df0}.err{color:#ff6b6b;font-size:12.5px;margin-bottom:8px}</style></head>
+<body><form class=box method=post action=/login>
+<h1>果盘</h1><div class=sub>{{sub}}</div>{{err}}
+<input type=password name=pw placeholder="{{ph}}" autofocus required>
+{{extra}}
+<button type=submit>{{btn}}</button></form></body></html>"""
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
@@ -293,9 +353,72 @@ class Handler(http.server.BaseHTTPRequestHandler):
         sys.stdout.write('%s %s\n' % (time.strftime('%H:%M:%S'), fmt % args))
         sys.stdout.flush()
 
+
+    # ---------- auth ----------
+    def _cookie(self, name):
+        c = self.headers.get('Cookie', '')
+        m = re.search(r'(?:^|;\s*)' + name + r'=([^;]+)', c)
+        return m.group(1) if m else None
+
+    def _auth_state(self):
+        a = _auth_load()
+        if not a:
+            return 'setup'
+        tok = self._cookie('gp_auth')
+        return 'ok' if tok and _token_ok(a, tok) else 'login'
+
+    def login_page(self, state, err=''):
+        errh = ('<div class=err>%s</div>' % err) if err else ''
+        if state == 'setup':
+            html = (LOGIN_TPL.replace('{{sub}}', '第一次使用，先设置一个密码')
+                             .replace('{{ph}}', '设置密码（至少 4 位）')
+                             .replace('{{extra}}', '<input type=password name=pw2 placeholder="再输一次" required>')
+                             .replace('{{btn}}', '设置并进入').replace('{{err}}', errh))
+        else:
+            html = (LOGIN_TPL.replace('{{sub}}', '输入密码解锁').replace('{{ph}}', '密码')
+                             .replace('{{extra}}', '').replace('{{btn}}', '解锁').replace('{{err}}', errh))
+        html = html.replace('action=/login', 'action=/login' + ('?setup=1' if state == 'setup' else ''))
+        body = html.encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_login(self, u):
+        n = int(self.headers.get('Content-Length', '0') or 0)
+        raw = self.rfile.read(n).decode('utf-8', 'replace')
+        q = urllib.parse.parse_qs(raw)
+        pw = (q.get('pw', [''])[0] or '').strip()
+        a = _auth_load()
+        if not a:
+            pw2 = (q.get('pw2', [''])[0] or '').strip()
+            if len(pw) < 4:
+                return self.login_page('setup', '密码至少 4 位')
+            if pw != pw2:
+                return self.login_page('setup', '两次输入不一致')
+            salt = os.urandom(16).hex()
+            a = {'salt': salt, 'hash': _hash_pw(pw, salt), 'secret': os.urandom(24).hex()}
+            _auth_save(a)
+        else:
+            if not pw or _hash_pw(pw, a['salt']) != a['hash']:
+                return self.login_page('login', '密码不对')
+        tok = _token(a)
+        self.send_response(303)
+        self.send_header('Set-Cookie', 'gp_auth=%s; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax' % tok)
+        self.send_header('Location', '/')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         path = u.path
+        if path == '/login':
+            return self.login_page(self._auth_state(), '')
+        if not (path.startswith('/icons/') or path == '/favicon.ico'):
+            st = self._auth_state()
+            if st != 'ok':
+                return self.login_page(st if st == 'setup' else 'login', '')
         if path in ('/', '/index.html'):
             self.send_html()
         elif path == '/health':
@@ -361,6 +484,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == '/login':
+            return self.handle_login(u)
+        if self._auth_state() != 'ok':
+            return self.send_error(401)
         try:
             if u.path == '/api/apps/action':
                 self.app_action()
@@ -772,7 +899,7 @@ function renderApps(){
     var c=chip(a);
     var card=document.createElement('div');card.className='card';card.dataset.id=a.id;card.style.setProperty('--a',a.accent||'#3ba7ff');
     card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+'" onerror="this.style.opacity=0"></div>'+
-      '<div><div class="nm">'+esc(a.name)+'<span class="ver">v'+esc(a.version)+'</span></div><div class="ds">'+esc(a.desc)+'</div></div></div>'+
+      '<div><div class="nm">'+esc(a.name)+'<span class="ver">v'+esc(a.version)+'</span></div></div></div>'+
       '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+(LOCAL?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
     card.onclick=function(){ if(a.id==='jikuang'){ location.href='jikuang:open'; setTimeout(renderApps,2500); return; } runApp(a,card); };
     g.appendChild(card);

@@ -15,6 +15,7 @@ def lnks(d):
     except Exception:
         return []
 
+
 def main():
     rc = 0
     allow = {}

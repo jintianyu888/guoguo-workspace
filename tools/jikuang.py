@@ -10,6 +10,9 @@ STALE = 120
 
 os.makedirs(os.path.dirname(STATE), exist_ok=True)
 DATA = {}
+WANT = {'at': 0.0}
+SEEN = {}
+REFRESH_BUDGET = 1
 try:
     with open(STATE) as f: DATA = json.load(f)
 except Exception: DATA = {}
@@ -58,10 +61,13 @@ h1{font-size:26px;letter-spacing:.5px;margin:0;font-weight:700}
 .row span{color:var(--text)}
 .none{color:var(--sub);font-size:12.5px;margin-top:12px;line-height:1.7}
 .foot{margin-top:14px;color:#4d5d70;font-size:11.5px;text-align:center}
+.ver{color:#4d5d70;font-size:12px}
+.rf{background:#1b2735;color:#dce6f2;border:1px solid #2a3a4d;border-radius:9px;padding:6px 16px;font-size:13px;cursor:pointer}
+.rf:hover{background:#22354a}
 </style></head><body><div class=wrap>
-<header><h1>机况</h1><div class=sum id=sum>读取中…</div></header>
+<header><h1>机况</h1><span class=ver>v1.0.4</span><div class=sum id=sum>读取中…</div><div class=sp></div><button id=rf class=rf>刷新</button></header>
 <div class=grid id=grid></div>
-<div class=foot>每 3 秒刷新 · 采集间隔 5–10 秒</div></div>
+</div>
 <script>
 var LBL={A:'A 机 · 果果主机',B:'B 机 · 台式机',C:'C 机 · 库房',D:'D 机 · 笔记本'};
 var AC={A:'#4c9aff',B:'#3ddc84',C:'#ffb020',D:'#a371f7'};
@@ -88,9 +94,25 @@ function render(d){
       h+='<div class=big><div><b>'+pct(cpu.pct)+'<small>%</small></b><span>CPU'+(cpu.cores?' · '+cpu.cores+' 核':'')+'</span>'+bar(cpu.pct)+'</div>'+
          '<div><b>'+pct(mp)+'<small>%</small></b><span>内存 '+gb(mem.used)+' / '+gb(mem.total)+'</span>'+bar(mp)+'</div></div>';
       var rows='';
-      disks.forEach(function(x){rows+='<div class=row><em>磁盘 '+(x.mount||'')+'</em><span>'+gb(x.free)+' 可用 / '+gb(x.total)+'</span></div>'});
-      gpus.forEach(function(gp){rows+='<div class=row><em>GPU '+(gp.name||'')+'</em><span>'+(gp.util!=null?pct(gp.util)+'%':'—')+(gp.memTotal?(' · '+gb(gp.memUsed||0)+'/'+gb(gp.memTotal)):'')+'</span></div>'});
-      if(temps.cpu!=null||temps.gpu!=null){rows+='<div class=row><em>温度</em><span>'+(temps.cpu!=null?('CPU '+Math.round(temps.cpu)+'°C'):'')+(temps.gpu!=null?((temps.cpu!=null?' · ':'')+'GPU '+Math.round(temps.gpu)+'°C'):'')+'</span></div>'}
+      var dsm=m.diskSmart||[];var usedLetters={};
+      dsm.forEach(function(x){
+        var ls=(x.letters?x.letters.split(','):[]).filter(function(q){return q;});
+        ls.forEach(function(l){usedLetters[l.replace(':','')]=1;});
+        var cap=null,free=0;
+        ls.forEach(function(l){disks.forEach(function(v){ if((v.mount||'').replace(':','')===l.replace(':','')){cap=(cap||0)+v.total;free+=(v.free||0);} });});
+        var label= ls.length? ls.join(' ') : (x.model? (x.model.length>20? x.model.slice(0,20)+'…':x.model) : (x.bus==='nvme'?'NVMe':'磁盘'));
+        var bits=[];
+        if(cap) bits.push(gb(free)+' 可用 / '+gb(cap));
+        if(x.temp!=null) bits.push(x.temp+'°C');
+        if(x.usedPct!=null) bits.push('磨损 '+x.usedPct+'%');
+        if(x.hours!=null) bits.push(Math.floor(x.hours/24)+'天通电');
+        if(x.realloc!=null&&x.realloc>0) bits.push('⚠ 重映射 '+x.realloc);
+        if(x.health&&x.health!=='PASSED') bits.push('⚠ '+x.health);
+        rows+='<div class=row><em>'+label+'</em><span>'+bits.join(' · ')+'</span></div>';
+      });
+      disks.forEach(function(v){ var k=(v.mount||'').replace(':',''); if(!usedLetters[k]) rows+='<div class=row><em>磁盘 '+(v.mount||'')+'</em><span>'+gb(v.free)+' 可用 / '+gb(v.total)+'</span></div>'; });
+      gpus.forEach(function(gp){rows+='<div class=row><em>GPU '+(gp.name||'')+'</em><span>'+(gp.util!=null?pct(gp.util)+'%':'\u2014')+(gp.memTotal?(' \u00b7 '+gb(gp.memUsed||0)+' / '+gb(gp.memTotal)):'')+(gp.tempC!=null?(' \u00b7 '+Math.round(gp.tempC)+'\u00b0C'):'')+'</span></div>';});
+      if(temps.cpu!=null||temps.gpu!=null){rows+='<div class=row><em>\u6e29\u5ea6</em><span>'+(temps.cpu!=null?('CPU '+Math.round(temps.cpu)+'\u00b0C'):'')+(temps.gpu!=null?((temps.cpu!=null?' \u00b7 ':'')+'GPU '+Math.round(temps.gpu)+'\u00b0C'):'')+'</span></div>';}
       rows+='<div class=row><em>已开机</em><span>'+up(m.upSec)+'</span></div>';
       if(rows)h+='<div class=rows>'+rows+'</div>';
     }
@@ -98,8 +120,10 @@ function render(d){
   });
   document.getElementById('sum').innerHTML='<b>'+on+' / '+names.length+'</b> 台在线 · 更新 '+new Date().toLocaleTimeString();
 }
+function poke(){fetch('api/refresh',{method:'POST',body:''}).catch(function(){})}
 function tick(){fetch('api/state',{cache:'no-store'}).then(function(r){return r.json()}).then(render).catch(function(){document.getElementById('sum').textContent='连不上机况服务'})}
-tick();setInterval(tick,3000);
+function reload(){poke();tick();setTimeout(tick,4000);setTimeout(tick,15000);setTimeout(tick,40000);}
+reload();var _b=document.getElementById('rf');if(_b)_b.onclick=reload;
 </script></body></html>"""
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -117,6 +141,14 @@ class H(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path in ('/', '/index.html'):
             return self._send(200, PAGE, 'text/html; charset=utf-8')
+        if u.path == '/api/want':
+            q = urllib.parse.parse_qs(u.query)
+            mid = (q.get('machine', [''])[0] or '').strip().upper()[:2]
+            with LOCK:
+                need = bool(WANT['at']) and float(SEEN.get(mid, 0)) < float(WANT['at'])
+                if need:
+                    SEEN[mid] = WANT['at']
+            return self._send(200, json.dumps({'need': need}))
         if u.path == '/api/state':
             now = time.time()
             out = {'now': now, 'machines': {}}
@@ -129,6 +161,11 @@ class H(http.server.BaseHTTPRequestHandler):
         return self._send(404, '{"ok":false}')
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == '/api/refresh':
+            self.rfile.read(int(self.headers.get('Content-Length', '0') or 0))
+            with LOCK:
+                WANT['at'] = time.time()
+            return self._send(200, '{"ok":true}')
         if u.path != '/report': return self._send(404, '{"ok":false}')
         if KEY:
             if self.headers.get('X-Jikuang-Key', '') != KEY:
