@@ -58,7 +58,10 @@ def butler_idle():
     TH = {'maint': 8 * 3600}
     cutoff = time.time() - 3 * 3600
     # 只看现役管家；休眠/归档目录不参与（2026-11-08：13 个管家已标 dormant，报了只会变噪音）
-    ACTIVE = {'maint', 'backup', 'model', 'work', 'hermess'}
+    # 2026-12-09：maint 不进这里——它的 cron 是 isolated 会话 + delivery none，只读不落盘，
+    # 文件 mtime 天然不动（21:00 假绿扫描实测 lastRunStatus=ok、耗时 258s，工作区却仍显示 9.7h 未变）。
+    # maint 的健康看 cron 运行状态（jobs.db / oc-maint-guard），不用文件 mtime 判。
+    ACTIVE = {'backup', 'model', 'work', 'hermess'}
     if not os.path.isdir(base): return idle
     for name in sorted(os.listdir(base)):
         if name not in ACTIVE: continue
