@@ -58,6 +58,7 @@
 - 看板：tools/dashboard-gen.py + tools/dashboard-serve.py（127.0.0.1:18810，请求即重生成）
 - 任务账本 state/tasks/tasks.json 为唯一真源；页脚任务区由此渲染
 
+- 模型日检：`oc-model-sweep.timer` 每日 04:30 零 token 轮测 B 机全部本地模型（`tools/model-sweep.py`，实测口径 128 token 中文+视觉）；结果落 `state/work/model-bench-b.md`，有新模型或失败才推飞书。手动：`python3 tools/model-sweep.py --dry` 看排队、`--force 模型名` 单测。
 - 时间表唯一真源：**docs/调度总表-真源.md**（L0–L3 分级 + 固定槽 + 长任务保完成；建/改任务先对表，别处冲突即改指针）；核验 python3 tools/schedule-audit.py（撞窗 rc=1）、bash tools/r25-l3-window.sh
 
 
@@ -200,7 +201,7 @@
 
 - 四大管家定时任务统一时间表已并入唯一真源 docs/调度总表-真源.md（旧 docs/四大管家时间表-20261104.md 仅存档）—— 时间对齐、13:00 果果统一汇总与验收；改 cron 前先改真源。
 
-<!-- COMMON:BEGIN ver=c7431e1d -->
+<!-- COMMON:BEGIN ver=f2dbccf0 -->
 # 管家通用守则（主公硬性·所有管家共用）
 
 > 单一可信源。改本文件 → 运行 tools/agent-common-sync.sh --apply 自动写入各管家 AGENTS.md 的只读标记块（含版本号）。
@@ -242,6 +243,7 @@
 - 语音转写为空时不要猜、不要编；用 bash tools/asr-last.sh 1 补转，仍失败则报果果。
 - **开工先查技能（2026-11-21 主公令·全局硬性）**：任何管家、任何活，动手前第一动作是查现成的：① `bash tools/skill-gate.sh "<任务关键词>"`（同时搜共享技能 + 经验索引 + 工具目录，并自动落回执到 workspace/state/skills/lookups/）② 命中就照技能做，改也要改旧的不新建 ③ 没命中才自己写，写完当轮必须沉淀成技能（skill-new.sh → --publish）。
 - **没有回执视为没查**：`state/skills/lookups/` 里当天没有你的回执，视为违反本规则；果果的每日闸门与 13:00 管家自审要对账。
+- **技能自动共享（2026-12-09 主公令·硬性）**：你自建的技能/经验包不用手动上报——`oc-skills-publish.timer` 每 4 小时把 `agent/workshop-skills`、`workspace*/skills`、`openclaw-workspaces/*/skills` 里的 SKILL.md 自动收进共享库：内容一致跳过、旧版留 `.history`、疑似凭据拒绝、结构不合格（缺 name 或 description<20 字）跳过并记 `state/skills/publish.log`；有新技能或更新会推一条飞书。自己建技能仍按 `tools/skill-new.sh` 规范写（name/description/步骤/验证/回滚），核验看 `python3 tools/skill-upload-check.py`，PASS 才算传上去了。
 - **禁止重复造轮子**：同一功能已有脚本/技能再写一份，视为不合格交付，退回重做。
 
 ## 三·五、秘书机制（双顾问，2026-11-22 主公令·硬性）
@@ -350,8 +352,12 @@ P3 优化/整理 → 半价窗或空闲做。
 - **自己判断该换就别等**：上下文 >12 万、开始丢细节、要开重活前，跑 `bash /home/j/.openclaw/workspace/tools/self-rotate.sh --agent <你的id>`；不确定先加 `--dry` 看目标会话。禁止等主公开口才换。
 - **轮换后按「六」接续**：第一动作读 `state/rollover/<你的id>-latest.md`，首句回「已接续：…」。
 - **活跃保护**：10 分钟内还在回话的管家会被自动跳过（防打断），别为此改 `--busy-min`。
+- **提醒 /new 前必须先测（2026-12-09 主公令 · 硬性）**：开口提醒主公 /new 之前，先跑 `bash /home/j/.openclaw/workspace/tools/ctx-check.sh --agent <你的id>`（闸门 12 万，返回 rc=1 才允许提）。
+  - 提醒里必须带实测数字（如「42.1 万 / 100 万」或「11.2 万 / 12 万闸门」），禁止凭「话题切换了」「聊了很多轮」「跨天了」就提。
+  - rc=0（未达阈值）一律不许提；rc=2（取不到数）不许猜，报果果修命令，自己不要"感觉着提"。
+  - 教训：2026-12-09 12:11 理财管家凭感觉建议 /new，实测只有 3.9 万 token，被主公当场纠正。
 - **禁止**：用 `/new` 代替轮换（会丢摘要）；重置别人的会话（只有果果统一调度）。
-- 机器稽核：`R54`，技能包 `butler-context-rotation`。
+- 机器稽核：`R54`，技能包 `butler-context-rotation`（提醒前的取数规则两份都要有，别只写一处）。
 
 ## 八、截图圈选（2026-12-06 主公令 · 硬性）
 - 主公发商品/参数截图问「买哪个、用哪个」时，**必须在原图上圈出来再发图**，只报名字不算完成。

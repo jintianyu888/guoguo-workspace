@@ -35,6 +35,53 @@ def agents():
         pass
     return latest
 
+SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "venvs", "__pycache__", ".versions", ".history", "inbox", "rollover", "cache", "tmp", "_trash", "quarantine"}
+
+def today_outputs(agent, limit=10):
+    """当日产出：按文件 mtime 扫今天落盘的文档，补会话轨迹抓不到的（后台推送/脚本产出）。"""
+    roots = ["/home/j/openclaw-workspaces/" + agent, "/home/j/.openclaw/workspaces/" + agent,
+             "/home/j/.openclaw/workspace-" + agent]
+    if agent == "main":
+        roots.append("/home/j/.openclaw/workspace")
+    midnight = time.mktime(time.strptime(time.strftime("%F"), "%Y-%m-%d"))
+    hits = []
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        base_depth = root.rstrip("/").count("/")
+        for dp, dns, fns in os.walk(root):
+            if dp.count("/") - base_depth >= 5:
+                dns[:] = []
+                continue
+            dns[:] = [d for d in dns if d not in SKIP_DIRS and not d.startswith(".")]
+            for fn in fns:
+                if not fn.lower().endswith((".md", ".json")):
+                    continue
+                if fn.endswith("-latest.md"):
+                    continue
+                fp = os.path.join(dp, fn)
+                try:
+                    mt = os.path.getmtime(fp)
+                except OSError:
+                    continue
+                if mt < midnight:
+                    continue
+                rel = os.path.relpath(fp, root)
+                if rel.startswith("state/") and not (rel.startswith("state/work/") and fn.endswith(".md")):
+                    continue
+                hits.append((mt, rel, root.split("/")[-1]))
+    hits.sort(reverse=True)
+    seen = set()
+    out = []
+    for mt, rel, which in hits:
+        if rel in seen:
+            continue
+        seen.add(rel)
+        out.append("- " + time.strftime("%H:%M", time.localtime(mt)) + " " + rel)
+        if len(out) >= limit:
+            break
+    return out
+
 def digest(agent, key, ts):
     tail = sh(CLI + " sessions tail --agent " + agent + " 2>/dev/null | tail -400", 120)
     acts = []
@@ -62,6 +109,8 @@ def digest(agent, key, ts):
          "- 本文档「最近动作」确认上次做到哪一步", "- 待办与收件箱见下", "",
          "## 最近动作（来自会话轨迹，最新在前）"]
     L += (acts or ["- （无工具调用记录）"])
+    outs = today_outputs(agent)
+    L += ["", "## 当日产出（按文件 mtime，补后台推送/脚本产物）"] + (outs or ["- （今天没有新落盘文档）"])
     L += ["", "## 收件箱未读"] + (["- " + p for p in inbox] or ["- 无"])
     L += ["", "## 接续规则", "1. 先读本文件再动手", "2. 有未完成事项先查任务账本", "3. 不重复造轮子，先 skill-gate 搜", ""]
     return "".join(x + "\n" for x in L), len(acts)

@@ -42,6 +42,11 @@ def run(model, prompt, images=None, npred=128):
     t0 = time.time()
     d = post("/api/generate", p)
     wall = time.time() - t0
+    # 思考型模型（qwen4 等）会把 128 token 预算全用在 thinking 上，正文为空；
+    # 此时自动关思考重跑一次，避免得出「模型不会答」的假结论。
+    if not (d.get("response") or "").strip() and d.get("thinking"):
+        p2 = dict(p); p2["think"] = False
+        t0 = time.time(); d = post("/api/generate", p2); wall = time.time() - t0
     ec, ed = d.get("eval_count", 0), d.get("eval_duration", 1) / 1e9
     pc, pd = d.get("prompt_eval_count", 0), d.get("prompt_eval_duration", 1) / 1e9
     return {"gen_tps": round(ec / ed, 1) if ed else 0,
