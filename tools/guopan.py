@@ -314,8 +314,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.list_dir(u)
         elif path.startswith('/d/'):
             self.download(path[len('/d/'):])
+        elif path.startswith('/jikuang'):
+            self.proxy_jikuang(path)
         else:
             self.send_error(404)
+
+    def proxy_jikuang(self, path):
+        import urllib.request
+        tgt = 'http://127.0.0.1:18892' + (path[len('/jikuang'):] or '/')
+        body = None
+        if self.command == 'POST':
+            try:
+                n = int(self.headers.get('Content-Length', '0') or 0)
+                if 0 < n <= 65536:
+                    body = self.rfile.read(n)
+            except Exception:
+                body = None
+        req = urllib.request.Request(tgt, data=body, method=self.command)
+        ct = self.headers.get('Content-Type')
+        if ct:
+            req.add_header('Content-Type', ct)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = resp.read()
+                self.send_response(resp.status)
+                self.send_header('Content-Type', resp.headers.get('Content-Type', 'application/json; charset=utf-8'))
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(data)
+        except Exception as ex:
+            json_out(self, {'ok': False, 'error': str(ex)}, 502)
 
     def do_HEAD(self):
         u = urllib.parse.urlparse(self.path)
@@ -343,6 +372,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.delete()
             elif u.path == '/api/rename':
                 self.rename()
+            elif u.path.startswith('/jikuang'):
+                self.proxy_jikuang(u.path)
             else:
                 self.send_error(404)
         except ValueError as e:
@@ -725,12 +756,12 @@ function act(a,action){
 }
 function actionLabel(a){
   if(a.state==='new') return LOCAL?'安装':'下载';
-  if(a.state==='update') return LOCAL?'更新':'下载新版';
+  if(a.state==='update') return LOCAL?'自动更新':'下载新版';
   return LOCAL?'打开':'下载';
 }
 function chip(a){
   if(a.state==='new') return ['未安装',''];
-  if(a.state==='update') return ['可更新 '+a.installedVersion+' → '+a.version,'up'];
+  if(a.state==='update') return ['自动更新到 v'+a.version,'up'];
   return ['已安装','ok'];
 }
 function renderApps(){
@@ -743,7 +774,7 @@ function renderApps(){
     card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+'" onerror="this.style.opacity=0"></div>'+
       '<div><div class="nm">'+esc(a.name)+'<span class="ver">v'+esc(a.version)+'</span></div><div class="ds">'+esc(a.desc)+'</div></div></div>'+
       '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+(LOCAL?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
-    card.onclick=function(){ runApp(a,card); };
+    card.onclick=function(){ if(a.id==='jikuang'){ location.href='jikuang:open'; setTimeout(renderApps,2500); return; } runApp(a,card); };
     g.appendChild(card);
   });
   var n=APPS.length,installed=APPS.filter(function(a){return a.state!=='new'}).length;
