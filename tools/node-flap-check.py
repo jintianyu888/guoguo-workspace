@@ -38,8 +38,12 @@ def main():
     data=parse()
     bad=[]
     for name,d in data.items():
-        if d['count']>THRESH or len(d['versions'])>1:
-            bad.append({'name':name,'count':d['count'],'versions':d['versions']})
+        # 2026-12-09：版本号变化本身不是故障——升级重启必然出现 11.3/12.5 交替。
+        # 只有「重连次数过多」或「同一时刻并存多个实例」才算问题；
+        # 版本变化只在重连 >=6 次时作为附带线索。
+        if d['count']>THRESH or (len(d['versions'])>1 and d['count']>=6):
+            bad.append({'name':name,'count':d['count'],'versions':d['versions'],
+                        'upgrade_only': len(d['versions'])>1 and d['count']<THRESH})
     out={'at':time.strftime('%Y-%m-%dT%H:%M:%S'),'bad':bad,'all':{k:v['count'] for k,v in data.items()}}
     os.makedirs(os.path.dirname(STATE),exist_ok=True)
     json.dump(out,open(STATE,'w'),ensure_ascii=False,indent=1)
@@ -56,7 +60,7 @@ def main():
         if time.time()-last.get(b['name'],0)<3600: continue
         last[b['name']]=time.time()
         vs='/'.join(f"{v}×{c}" for v,c in b['versions'].items())
-        msg.append(f"⚠ 节点 {b['name']} 60 分钟内重连 {b['count']} 次，版本 {vs}（疑似多实例互相顶号）")
+        msg.append(f"⚠ 节点 {b['name']} 一小时内掉线重连 {b['count']} 次（版本 {vs}）。重连这么多说明连接不稳，我会去查是网络还是进程被顶掉。")
     json.dump(last,open(STATE+'.notified','w'))
     for b in bad:
         print(f"BAD {b['name']} count={b['count']} versions={b['versions']}")

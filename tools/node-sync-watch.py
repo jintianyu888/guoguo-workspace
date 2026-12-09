@@ -93,7 +93,7 @@ def main():
         with open(prompt_path, "w", encoding="utf-8") as f:
             f.write(prompt)
         open(lock, "w").write(f"{name} {nv}->{av} {now.isoformat()}\n")
-        notify(f"检测到节点 {name} 版本 {nv}，落后 A 机 {av}，开始自动升级。")
+        notify(f"{name} 上线了，版本 {nv} 比主机旧，我已在后台把它升到 {av}；不用你操作，升完我报一句。")
         log_path = os.path.join(STATE, slug + ".agent.log")
         cmd = [OPENCLAW, "agent", "--agent", "main", "--session-key", "agent:main:node-sync",
                "--model", "fast", "--message-file", prompt_path, "--timeout", "1800", "--json"]

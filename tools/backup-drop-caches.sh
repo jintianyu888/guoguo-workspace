@@ -19,6 +19,7 @@ in_win=0
 [ "$hm" -ge 0320 ] && [ "$hm" -le 0400 ] && in_win=1
 if [ "$in_win" != 1 ]; then
   echo "$(date '+%F %T') SKIP 不在允许窗口（00:30-01:10 / 03:20-04:00）" >> "$LOG"
+  echo "跳过：当前 $(date '+%H:%M') 不在允许窗口"
   exit 0
 fi
 n=0
@@ -27,6 +28,7 @@ d=$(cut -d' ' -f2 "$CNT" 2>/dev/null || echo "")
 [ "$d" != "$today" ] && n=0
 if [ "$n" -ge 2 ]; then
   echo "$(date '+%F %T') SKIP 今晚已跑 $n 次（上限 2）" >> "$LOG"
+  echo "跳过：今晚已释放 $n 次，达到上限"
   exit 0
 fi
 B=$(awk '/^Cached:/{print $2}' /proc/meminfo)
@@ -41,5 +43,10 @@ for try in 1 2; do
 done
 A=$(awk '/^Cached:/{print $2}' /proc/meminfo)
 echo "$(date '+%F %T') rc=$rc Cached ${B}kB -> ${A}kB" >> "$LOG"
+if [ "$rc" = 0 ]; then
+  echo "已释放页缓存：${B}kB 到 ${A}kB"
+else
+  echo "释放失败：wsl.exe -u root 两次都没成功（rc=$rc），缓存仍是 ${A}kB；下个窗口自动重试"
+fi
 if [ "$rc" = 0 ]; then n=$((n+1)); echo "$n $today" > "$CNT"; fi
 exit "$rc"

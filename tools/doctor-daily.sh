@@ -45,8 +45,14 @@ log "rc=$rc issues=$(wc -l < "$CUR") new=$(echo -n "$NEW" | grep -c .)"
 
 # 5) 只在「rc!=0」或「出现新增问题」时告警，避免天天刷屏
 if [ "$rc" -ne 0 ] || [ -n "$NEW" ]; then
-  MSG="doctor 体检：rc=$rc，问题 $(wc -l < "$CUR") 条，新增：
-$(echo "$NEW" | head -10)"
+  _n_new=$(echo -n "$NEW" | grep -c .)
+  _n_all=$(wc -l < "$CUR")
+  MSG="🩺 系统自检（openclaw doctor）：这次新冒出来 ${_n_new} 个问题，历史上已知 ${_n_all} 条（不重复报）。"
+  MSG="$MSG
+新问题明细（最多 5 条）：
+$(echo "$NEW" | head -5 | sed 's/^/- /')"
+  MSG="$MSG
+这些不一定是故障，多为配置提醒；我明天开工先逐条看，能修的直接修。"
   [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --digest "$MSG" >/dev/null 2>&1 || true
 fi
 exit 0

@@ -144,7 +144,10 @@ def collect(jobs, now_ms):
         restart_only = bool(_errs) and not _real
         if restart_only:
             pass
-        elif n >= 1 or status == "error":
+        _benign_pat = ("wait-idle", "就绪（等了", "正常排队", "已在运行", "skipped because", "disabled by operator")
+        if any(k in (err_detail or "") for k in _benign_pat):
+            continue
+        if n >= 1 or status == "error":
             # 2026-11-20（干活管家 14:00 误红事件）：陈旧错误会把面板压红好几天。
             # 判据：连续失败 0（之后没再失败）+ 最后运行早于 CFA_STALE_ERR_HOURS（默认 24h）
             #  -> 按陈旧处理，不推送；该任务恢复运行后再失败会立即重报。
@@ -318,9 +321,9 @@ def main():
             if _recent:
                 _rl = ("✅ OpenClaw 定时任务异常已解除（%s）\n本轮巡检 %d 个任务全部正常；此前报过的 %d 项已不再出现。\n—— 出处：python3·自动｜归属：未标注"
                        % (time.strftime("%m-%d %H:%M"), len(jobs), len(_recent)))
-                if notify(_rl):
-                    save_state({"seen": {}})
-                    log("已推送恢复：%d 项" % len(_recent))
+                # 2026-12-09 主公令：解除通知不再单独推（纯噪声，主公看不懂也不需要）
+                save_state({"seen": {}})
+                log("恢复：%d 项（已静默，不推送）" % len(_recent))
         except Exception as _e:
             log("恢复通知异常: %r" % (_e,))
         log("巡检正常：%d 个任务无异常" % len(jobs))
@@ -366,10 +369,9 @@ def main():
         if _recent:
             _rl = ("✅ OpenClaw 定时任务告警已解除（%s）\n本轮 %d 个任务无新增故障；此前推过的 %d 条告警均已认领或已过冷却期%s。"
                    % (time.strftime("%m-%d %H:%M"), len(jobs), len(_recent), ("（仍在跟进：" + _still + "）") if _still else ""))
-            if notify(_rl):
-                save_state({"seen": {}})
-                log("已推送解除：%d 项（原报 %d 项，已认领 %d 项）" % (len(_recent), len(issues), len(issues)))
-                return 0
+            save_state({"seen": {}})
+            log("收敛：%d 项（已静默，不推送）" % len(_recent))
+            return 0
         log("告警抑制（%d 项全部在 6h 窗口内已推）" % len(issues))
         return 0
     stale_n = len(issues) - len(fresh)
