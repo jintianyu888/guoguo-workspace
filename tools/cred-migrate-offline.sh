@@ -44,16 +44,28 @@ for p in items:
         print(pid)
 ' 2>/dev/null)
 
+FAIL=0
 if [ -z "$PROFILES" ]; then
-  say "no plaintext profile matching store-backed providers; nothing to do"
+  say "no plaintext profile matching store-backed providers; nothing to logout"
 else
   for pid in $PROFILES; do
     say "logout $pid"
-    openclaw models auth logout --profile-id "$pid" >>"$LOG" 2>&1 || say "WARN logout failed: $pid"
+    # 2026-12-09 修正：logout 用位置参数 + --yes（旧写法 --profile-id 不被识别，导致 12-07 整轮空跑）
+    if ! openclaw models auth logout "$pid" --yes >>"$LOG" 2>&1; then
+      say "ERROR logout failed: $pid"
+      FAIL=1
+    fi
   done
 fi
 
-# 4. 验证
+# 4. 验证（明文必须归零，否则自动回滚并失败退出，标记保留等下次窗口）
 AFTER=$(openclaw secrets audit 2>&1 | head -1)
 say "audit after: $AFTER"
-echo "$AFTER" | grep -q 'plaintext=0' && say "PASS plaintext=0" || say "FAIL plaintext remains; restore: cp $BK/openclaw.sqlite /home/j/.openclaw/state/"
+if echo "$AFTER" | grep -q 'plaintext=0'; then
+  say "PASS plaintext=0"
+else
+  say "FAIL plaintext remains -> auto restore from $BK"
+  cp -a "$BK/openclaw.sqlite" /home/j/.openclaw/state/openclaw.sqlite 2>/dev/null && say "restored openclaw.sqlite from backup"
+  FAIL=1
+fi
+exit $FAIL

@@ -14,23 +14,28 @@ A="${FORCE_A:-$("$OCBIN" --version 2>/dev/null | awk '{print $2}')}"
 J=$(timeout 30 "$OCBIN" nodes list --json 2>/dev/null)
 [ -z "$J" ] && { echo "[$(date '+%F %T')] nodes list 失败" >>"$LOG"; exit 0; }
 
-MISMATCH=$(NODES_JSON="$J" A="$A" python3 -c '
+PARSED=$(NODES_JSON="$J" A="$A" python3 -c '
 import json,os,time
 a=os.environ["A"]
 d=json.loads(os.environ["NODES_JSON"])
-rows=[]
+rows=[]; stale_rows=[]
 for n in d.get("paired",[]):
     v=n.get("version") or ""
     lc=n.get("lastConnectedAtMs") or 0
     stale=(time.time()*1000-lc)>3*3600*1000
-    if v and v!=a and not stale:
-        rows.append({"node":n.get("displayName") or n.get("nodeId"),"version":v,"a":a})
+    if v and v!=a:
+        item={"node":n.get("displayName") or n.get("nodeId"),"version":v,"a":a}
+        (stale_rows if stale else rows).append(item)
 print(json.dumps(rows,ensure_ascii=False))
+print(json.dumps(stale_rows,ensure_ascii=False))
 ' 2>/dev/null)
 
+MISMATCH=$(printf '%s\n' "$PARSED" | sed -n 1p)
+STALE_JSON=$(printf '%s\n' "$PARSED" | sed -n 2p)
 [ -z "$MISMATCH" ] && MISMATCH='[]'
+[ -z "$STALE_JSON" ] && STALE_JSON='[]'
 TS=$(date '+%Y-%m-%d %H:%M:%S')
-printf '{"ts":"%s","a_version":"%s","drift":%s}\n' "$TS" "$A" "$MISMATCH" >"$OUT"
+printf '{"ts":"%s","a_version":"%s","drift":%s,"offline_behind":%s}\n' "$TS" "$A" "$MISMATCH" "$STALE_JSON" >"$OUT"
 COUNT=$(DRIFT_JSON="$MISMATCH" python3 -c 'import json,os;print(len(json.loads(os.environ["DRIFT_JSON"])))' 2>/dev/null || echo 0)
 echo "[$TS] a=$A drift=$COUNT" >>"$LOG"
 [ "$COUNT" = "0" ] && exit 0

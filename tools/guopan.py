@@ -697,7 +697,7 @@ footer b{color:#93b4cf;font-weight:600}
 <input type="file" id="dir" webkitdirectory directory multiple style="display:none">
 <script>
 var $=function(id){return document.getElementById(id)};
-var APPS=[];var LOCAL=false;var HELPER=(location.port==='18890');
+var APPS=[];var LOCAL=false;var HELPER=(location.port==='18890'||location.port==='18891');
 function human(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],i=0,x=n;while(x>=1024&&i<u.length-1){x/=1024;i++}return (i?x.toFixed(x>=10?0:1):x)+' '+u[i]}
 function toast(t){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove('on')},2600)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
