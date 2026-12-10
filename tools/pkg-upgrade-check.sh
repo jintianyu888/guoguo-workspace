@@ -1,5 +1,6 @@
 #!/bin/sh
-# pkg-upgrade-check.sh v2 —— 安装包升级巡检（只认稳定版；预发布一律不看）
+# pkg-upgrade-check.sh v2.1 —— 安装包升级巡检（只认稳定版；预发布一律不看）
+# v2.1 2026-12-10: 强制 PIP_CONFIG_FILE=/dev/null + 超时/重试，避开全局 pip.conf 里 pypi.org 额外源导致卡死
 W=/home/j/.openclaw/workspace
 MIR=https://pypi.tuna.tsinghua.edu.cn/simple
 OUT=$W/state/pkg-upgrade-report.md
@@ -13,7 +14,8 @@ TS=$(date "+%F %T")
     P=$W/tools/$V/bin/pip
     if [ ! -x "$P" ]; then continue; fi
     echo "## $V"
-    "$P" list --outdated -i "$MIR" --disable-pip-version-check 2>/dev/null > $W/state/.pkg-tmp.txt
+    env PIP_CONFIG_FILE=/dev/null PIP_DEFAULT_TIMEOUT=10 PIP_RETRIES=1 \
+      "$P" list --outdated -i "$MIR" --disable-pip-version-check 2>/dev/null > $W/state/.pkg-tmp.txt
     n=$(wc -l < $W/state/.pkg-tmp.txt)
     if [ "$n" -le 2 ]; then
       echo "- ✅ 全部为最新（稳定版）"
