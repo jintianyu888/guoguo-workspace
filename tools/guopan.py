@@ -340,7 +340,7 @@ input{width:100%;box-sizing:border-box;background:#0b1118;border:1px solid #2430
 border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:10px}
 button{width:100%;padding:11px;border:0;border-radius:10px;background:#2f7fe0;color:#fff;font-size:15px;cursor:pointer}
 button:hover{background:#3b8df0}.err{color:#ff6b6b;font-size:12.5px;margin-bottom:8px}</style></head>
-<body><form class=box method=post action=/login>
+<body><form class="box" method="post" action="/login" accept-charset="utf-8">
 <h1>果盘</h1><div class=sub>{{sub}}</div>{{err}}
 <input type=password name=pw placeholder="{{ph}}" autofocus required>
 {{extra}}
@@ -377,7 +377,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             html = (LOGIN_TPL.replace('{{sub}}', '输入密码解锁').replace('{{ph}}', '密码')
                              .replace('{{extra}}', '').replace('{{btn}}', '解锁').replace('{{err}}', errh))
-        html = html.replace('action=/login', 'action=/login' + ('?setup=1' if state == 'setup' else ''))
+        html = html.replace('action="/login"', 'action="/login' + ('?setup=1' if state == 'setup' else '') + '"')
         body = html.encode('utf-8')
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -385,10 +385,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def handle_login(self, u):
-        n = int(self.headers.get('Content-Length', '0') or 0)
-        raw = self.rfile.read(n).decode('utf-8', 'replace')
-        q = urllib.parse.parse_qs(raw)
+    def handle_login(self, u, q=None):
+        if q is None:
+            n = int(self.headers.get('Content-Length', '0') or 0)
+            raw = self.rfile.read(n).decode('utf-8', 'replace')
+            q = urllib.parse.parse_qs(raw)
         pw = (q.get('pw', [''])[0] or '').strip()
         a = _auth_load()
         if not a:
@@ -414,6 +415,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         path = u.path
         if path == '/login':
+            q = urllib.parse.parse_qs(u.query)
+            if (q.get('pw', [''])[0] or '').strip():
+                return self.handle_login(u, q)
             return self.login_page(self._auth_state(), '')
         if not (path.startswith('/icons/') or path == '/favicon.ico'):
             st = self._auth_state()
