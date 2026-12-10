@@ -194,6 +194,8 @@ def kill_running(app):
 
 
 def install_app(app):
+    if app.get('kind') == 'link':
+        raise ValueError('这是网页应用，直接打开即可')
     pkg = os.path.join(APPS_DIR, os.path.basename(app.get('package', '')))
     if not os.path.isfile(pkg):
         raise ValueError('安装包不存在：%s' % app.get('package'))
@@ -233,6 +235,8 @@ def launch_app(app):
 
 
 def app_state(a):
+    if a.get('kind') == 'link':
+        return 'link', None
     meta = read_meta(a['id'])
     if not meta:
         return 'new', None
@@ -258,10 +262,12 @@ def apps_payload(h):
             'accent': a.get('accent') or '#3ba7ff',
             'entry': a.get('entry', ''),
             'package': a.get('package', ''),
+            'kind': a.get('kind') or 'portable',
+            'url': a.get('url') or '',
             'state': st,
             'installedVersion': (meta or {}).get('version'),
             'installedAt': (meta or {}).get('installedAt'),
-            'installUrl': '/d/' + urllib.parse.quote('应用/' + os.path.basename(a.get('package', ''))),
+            'installUrl': '' if (a.get('kind') == 'link') else ('/d/' + urllib.parse.quote('应用/' + os.path.basename(a.get('package', '')))),
         })
     return {'ok': True, 'updated': d.get('updated'), 'apps': out, 'local': is_local(h), 'root': INSTALL_ROOT}
 
@@ -896,11 +902,13 @@ function act(a,action){
   return fetch('/api/apps/action'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:action})}).then(function(r){return r.json()});
 }
 function actionLabel(a){
+  if(a.kind==='link') return '打开';
   if(a.state==='new') return LOCAL?'安装':'下载';
   if(a.state==='update') return LOCAL?'自动更新':'下载新版';
   return LOCAL?'打开':'下载';
 }
 function chip(a){
+  if(a.kind==='link') return ['网页','ok'];
   if(a.state==='new') return ['未安装',''];
   if(a.state==='update') return ['自动更新到 v'+a.version,'up'];
   return ['已安装','ok'];
@@ -913,17 +921,22 @@ function renderApps(){
     var c=chip(a);
     var card=document.createElement('div');card.className='card';card.dataset.id=a.id;card.style.setProperty('--a',a.accent||'#3ba7ff');
     card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+'" onerror="this.style.opacity=0"></div>'+
-      '<div><div class="nm">'+esc(a.name)+'<span class="ver">v'+esc(a.version)+'</span></div></div></div>'+
-      '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+(LOCAL?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
+      '<div><div class="nm">'+esc(a.name)+(a.version?'<span class="ver">v'+esc(a.version)+'</span>':'')+'</div></div></div>'+
+      '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+((LOCAL||a.kind==='link')?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
     card.onclick=function(){ if(a.id==='jikuang'){ location.href='jikuang:open'; setTimeout(renderApps,2500); return; } runApp(a,card); };
     g.appendChild(card);
   });
-  var n=APPS.length,installed=APPS.filter(function(a){return a.state!=='new'}).length;
+  var n=APPS.length,installed=APPS.filter(function(a){return a.kind!=='link'&&a.state!=='new'}).length;
   $('appSum').textContent=n+' 个应用 · 已安装 '+installed+(upd?' · '+upd+' 个可更新':'')+' · v2';
-  var todo=APPS.filter(function(a){return a.id!=='guopan' && a.state!=='installed'});
+  var todo=APPS.filter(function(a){return a.id!=='guopan' && a.kind!=='link' && a.state!=='installed'});
   if(LOCAL&&todo.length&&!AUTO){setTimeout(function(){autoUpdate(todo)},HELPER?1500:0)}
 }
 function runApp(a,card){
+  if(a.kind==='link'){
+    window.open(a.url,'_blank','noopener');
+    toast('已打开 '+a.name);
+    return;
+  }
   if(!LOCAL){
     var u=a.installUrl;
     try{var el=document.createElement('a');el.href=u;el.download=a.package||'';document.body.appendChild(el);el.click();el.remove();}
