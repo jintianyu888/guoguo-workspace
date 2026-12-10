@@ -247,6 +247,15 @@ def app_state(a):
     return 'installed', meta
 
 
+def _icon_version(name):
+    if not name:
+        return 0
+    try:
+        return int(os.path.getmtime(os.path.join(ICON_DIR, os.path.basename(name))))
+    except Exception:
+        return 0
+
+
 def apps_payload(h):
     d, apps = load_catalog()
     out = []
@@ -259,6 +268,7 @@ def apps_payload(h):
             'desc': a.get('desc', ''),
             'size': a.get('size', 0),
             'icon': (a.get('icon') or ''),
+            'iconV': _icon_version(a.get('icon') or ''),
             'accent': a.get('accent') or '#3ba7ff',
             'entry': a.get('entry', ''),
             'package': a.get('package', ''),
@@ -435,7 +445,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if (q.get('pw', [''])[0] or '').strip():
                 return self.handle_login(u, q)
             return self.login_page(self._auth_state(), '')
-        if not (path.startswith('/icons/') or path == '/favicon.ico'):
+        if not (path.startswith('/icons/') or path.startswith('/jikuang') or path == '/favicon.ico'):
             st = self._auth_state()
             if st != 'ok':
                 return self.login_page(st if st == 'setup' else 'login', '')
@@ -506,7 +516,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path == '/login':
             return self.handle_login(u)
-        if self._auth_state() != 'ok':
+        if not u.path.startswith('/jikuang') and self._auth_state() != 'ok':
             return self.send_error(401)
         try:
             if u.path == '/api/apps/action':
@@ -542,11 +552,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         data = open(p, 'rb').read()
-        ctype = 'image/x-icon' if p.endswith('.ico') else 'image/png'
+        ext = os.path.splitext(p)[1].lower()
+        ctype = {'.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.png': 'image/png',
+                 '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+                 '.gif': 'image/gif'}.get(ext, 'application/octet-stream')
+        try:
+            mtime = int(os.path.getmtime(p))
+        except Exception:
+            mtime = 0
         self.send_response(200)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'max-age=86400')
+        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('ETag', '"%d-%d"' % (mtime, len(data)))
         self.end_headers()
         self.wfile.write(data)
 
@@ -920,7 +938,7 @@ function renderApps(){
     if(a.state==='update') upd++;
     var c=chip(a);
     var card=document.createElement('div');card.className='card';card.dataset.id=a.id;card.style.setProperty('--a',a.accent||'#3ba7ff');
-    card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+'" onerror="this.style.opacity=0"></div>'+
+    card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+(a.iconV?('?v='+a.iconV):'')+'" onerror="this.style.opacity=0"></div>'+
       '<div><div class="nm">'+esc(a.name)+(a.version?'<span class="ver">v'+esc(a.version)+'</span>':'')+'</div></div></div>'+
       '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+((LOCAL||a.kind==='link')?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
     card.onclick=function(){ if(a.id==='jikuang'){ location.href='jikuang:open'; setTimeout(renderApps,2500); return; } runApp(a,card); };

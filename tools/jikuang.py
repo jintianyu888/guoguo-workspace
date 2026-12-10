@@ -6,7 +6,7 @@ PORT = int(os.environ.get('JIKUANG_PORT', '18892'))
 STATE = os.path.expanduser('~/.openclaw/workspace/state/jikuang/state.json')
 KEY = os.environ.get('JIKUANG_KEY', '')
 LOCK = threading.Lock()
-STALE = 120
+STALE = 300
 
 os.makedirs(os.path.dirname(STATE), exist_ok=True)
 DATA = {}
@@ -36,7 +36,7 @@ header{display:flex;align-items:baseline;gap:12px;margin-bottom:20px}
 h1{font-size:26px;letter-spacing:.5px;margin:0;font-weight:700}
 .sum{color:var(--sub);font-size:13px}
 .sum b{color:var(--text);font-weight:600}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(500px,1fr));gap:16px}
 .card{position:relative;background:linear-gradient(180deg,#141c27,#0f1620);border:1px solid var(--line);border-radius:16px;padding:16px 18px 14px;overflow:hidden}
 .card:before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ac)}
 .card.off{opacity:.55}
@@ -56,9 +56,10 @@ h1{font-size:26px;letter-spacing:.5px;margin:0;font-weight:700}
 .bar i{display:block;height:100%;background:var(--ac);border-radius:99px}
 .bar i.w{background:var(--warn)}.bar i.b{background:var(--bad)}
 .rows{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
-.row{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:3px 0}
-.row em{color:var(--sub);font-style:normal}
-.row span{color:var(--text)}
+.rowh{margin:10px 0 2px;color:var(--sub);font-size:11.5px;letter-spacing:.5px;border-top:1px dashed var(--line);padding-top:8px;white-space:nowrap}
+.row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;font-size:12px;padding:3px 0}
+.row em{color:var(--sub);font-style:normal;flex:0 0 auto;white-space:nowrap}
+.row span{color:var(--text);text-align:right;word-break:break-word}
 .none{color:var(--sub);font-size:12.5px;margin-top:12px;line-height:1.7}
 .foot{margin-top:14px;color:#4d5d70;font-size:11.5px;text-align:center}
 .ver{color:#4d5d70;font-size:12px}
@@ -87,13 +88,14 @@ function render(d){
     var ac=AC[k]||'#4c9aff';
     var c=document.createElement('div');c.className='card'+(alive?'':' off');c.style.setProperty('--ac',ac);
     var h='<div class=hd><span class="dot'+(alive?' on':'')+'"></span><div><div class=name>'+(LBL[k]||k)+'</div><div class=host>'+((m.host||'')+(m.ip&&m.ip!=='127.0.0.1'&&m.ip!=='::1'?' · '+m.ip:''))+'</div></div><div class=sp></div><div class=st>'+(alive?'在线':'未上报')+'</div></div>';
-    if(!alive){h+='<div class=none>采集器没有上报数据。<br>上次收到：'+(m.ts?ago(m.ts):'从没收到过')+'</div>'}
+    if(!alive){var fresh=m.ts&&(Date.now()/1000-m.ts)<900;h+='<div class=none>'+(fresh?'正在采集…':'采集器没有上报数据。')+'<br>上次收到：'+(m.ts?ago(m.ts):'从没收到过')+'</div>'}
     else{
       var cpu=m.cpu||{},mem=m.mem||{},disks=m.disk||[],gpus=m.gpu||[],temps=m.temps||{};
       var mp=mem.total?100*mem.used/mem.total:0;
       h+='<div class=big><div><b>'+pct(cpu.pct)+'<small>%</small></b><span>CPU'+(cpu.cores?' · '+cpu.cores+' 核':'')+'</span>'+bar(cpu.pct)+'</div>'+
          '<div><b>'+pct(mp)+'<small>%</small></b><span>内存 '+gb(mem.used)+' / '+gb(mem.total)+'</span>'+bar(mp)+'</div></div>';
       var rows='';
+      var smartRows='';
       var dsm=m.diskSmart||[];var usedLetters={};
       dsm.forEach(function(x){
         var ls=(x.letters?x.letters.split(','):[]).filter(function(q){return q;});
@@ -107,10 +109,11 @@ function render(d){
         if(x.usedPct!=null) bits.push('磨损 '+x.usedPct+'%');
         if(x.hours!=null) bits.push(Math.floor(x.hours/24)+'天通电');
         if(x.realloc!=null&&x.realloc>0) bits.push('⚠ 重映射 '+x.realloc);
-        if(x.health&&x.health!=='PASSED') bits.push('⚠ '+x.health);
-        rows+='<div class=row><em>'+label+'</em><span>'+bits.join(' · ')+'</span></div>';
+        if(x.health) bits.push(x.health==='PASSED'?'健康 OK':'⚠ '+x.health); else bits.push('健康 未知');
+        smartRows+='<div class=row><em>'+label+'</em><span>'+bits.join(' · ')+'</span></div>';
       });
       disks.forEach(function(v){ var k=(v.mount||'').replace(':',''); if(!usedLetters[k]) rows+='<div class=row><em>磁盘 '+(v.mount||'')+'</em><span>'+gb(v.free)+' 可用 / '+gb(v.total)+'</span></div>'; });
+      if(smartRows) rows+='<div class=rowh>硬盘健康 · SMART</div>'+smartRows;
       gpus.forEach(function(gp){rows+='<div class=row><em>GPU '+(gp.name||'')+'</em><span>'+(gp.util!=null?pct(gp.util)+'%':'\u2014')+(gp.memTotal?(' \u00b7 '+gb(gp.memUsed||0)+' / '+gb(gp.memTotal)):'')+(gp.tempC!=null?(' \u00b7 '+Math.round(gp.tempC)+'\u00b0C'):'')+'</span></div>';});
       if(temps.cpu!=null||temps.gpu!=null){rows+='<div class=row><em>\u6e29\u5ea6</em><span>'+(temps.cpu!=null?('CPU '+Math.round(temps.cpu)+'\u00b0C'):'')+(temps.gpu!=null?((temps.cpu!=null?' \u00b7 ':'')+'GPU '+Math.round(temps.gpu)+'\u00b0C'):'')+'</span></div>';}
       rows+='<div class=row><em>已开机</em><span>'+up(m.upSec)+'</span></div>';
@@ -122,7 +125,7 @@ function render(d){
 }
 function poke(){fetch('api/refresh',{method:'POST',body:''}).catch(function(){})}
 function tick(){fetch('api/state',{cache:'no-store'}).then(function(r){return r.json()}).then(render).catch(function(){document.getElementById('sum').textContent='连不上机况服务'})}
-function reload(){poke();tick();setTimeout(tick,4000);setTimeout(tick,15000);setTimeout(tick,40000);}
+function reload(){poke();tick();setTimeout(tick,3000);setTimeout(tick,12000);setTimeout(tick,25000);setTimeout(tick,45000);}
 reload();var _b=document.getElementById('rf');if(_b)_b.onclick=reload;
 </script></body></html>"""
 
@@ -140,6 +143,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         if u.path in ('/', '/index.html'):
+            with LOCK:
+                WANT['at'] = time.time()
             return self._send(200, PAGE, 'text/html; charset=utf-8')
         if u.path == '/api/want':
             q = urllib.parse.parse_qs(u.query)
