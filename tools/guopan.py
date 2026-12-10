@@ -290,6 +290,8 @@ def is_local(h):
 
 # ---------------- auth (password unlock) ----------------
 AUTH_FILE = os.path.expanduser(os.environ.get('GUOPAN_AUTH', '~/.openclaw/workspace/state/guopan-auth.json'))
+# 2026-12-10: 一键免密开关（局域网自用；设置 GUOPAN_NO_AUTH=1 即跳过密码门）
+NO_AUTH = (os.environ.get('GUOPAN_NO_AUTH', '') or '').strip().lower() in ('1', 'true', 'yes', 'on')
 
 
 def _auth_load():
@@ -361,6 +363,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return m.group(1) if m else None
 
     def _auth_state(self):
+        if NO_AUTH:
+            return 'ok'
         a = _auth_load()
         if not a:
             return 'setup'
@@ -415,6 +419,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         path = u.path
         if path == '/login':
+            if NO_AUTH:
+                self.send_response(303)
+                self.send_header('Location', '/')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
             q = urllib.parse.parse_qs(u.query)
             if (q.get('pw', [''])[0] or '').strip():
                 return self.handle_login(u, q)
