@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-10 08:57:05",
+ "generated_at": "2026-12-10 09:57:34",
  "domains": {
   "服务": {
    "level": "ok",
@@ -24,9 +24,9 @@ window.__GV={
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥212.97",
+   "headline": "deepseek ¥211.71",
    "details": [
-    "deepseek 可用 212.97",
+    "deepseek 可用 211.71",
     "快照 0.2 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
@@ -36,13 +36,13 @@ window.__GV={
   },
   "存储": {
    "level": "ok",
-   "headline": "最紧 E 79%",
+   "headline": "最紧 E 76%",
    "details": [
-    "根盘 用 53%（余 471902848 KB）",
-    "D 用 52%（余 321338136 KB）",
-    "E 用 79%（余 842363728 KB）",
+    "根盘 用 54%（余 470749724 KB）",
+    "D 用 52%（余 321319864 KB）",
+    "E 用 76%（余 950342824 KB）",
     "H 用 74%（余 1036855992 KB）",
-    "NAS 用 44%（余 3198342148 KB）",
+    "NAS 用 44%（余 3198341980 KB）",
     "最新归档 2026-12-10T01-02-48.446+08（0.3 天前）"
    ],
    "source": "df+归档 mtime",
@@ -55,7 +55,7 @@ window.__GV={
     "NVR HTTP=200",
     "NVR 日扫 日志 0.1 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 0.6 小时前",
+    "新闻 日志 1.6 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
