@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# desktop-rescue.sh —— 桌面"一键自救"的 WSL 侧执行体（2026-10-25 主公令）
+# desktop-rescue.sh v2 —— 一键自救的唯一 WSL 执行体（2026-10-25 立，2026-12-10 修）
+# 入口：果盘→果核→维护→一键自救 / D:\果盘\工具\急救包\OpenClaw-一键自救.bat / bash tools/console-cmd.sh rescue（三者同一条链路）
 # 场景：重启出问题 / 升级出问题 / 网关打不开时，人在 Windows 桌面双击 bat 即可自救。
 # 设计原则：本脚本在网关进程之外运行，不依赖网关存活；只做恢复，不删数据、不改配置。
 set -u
@@ -30,13 +31,15 @@ hr; say "OpenClaw 自救程序  $(date '+%F %T')   模式=$MODE"; hr
 # ---------- 第 0 步：地基 ----------
 say "[0/5] 环境检查"
 say "  系统: $(uname -sr)  主机: $(hostname)"
-if ! systemctl --user is-system-running >/dev/null 2>&1; then
-  bad "systemd 用户实例不可用 —— 自救程序无法管理网关服务"
-  say "  → 请在 Windows 终端执行: wsl --shutdown  然后重新双击本程序"
-  exit 4
-fi
-ok "systemd 用户实例正常"
+# 2026-12-10 v2：degraded（有失败单元）也是可用状态，原来这里直接 exit 4，导致网关挂时自救第一句就退出。
 SYSUP=$(systemctl --user is-system-running 2>/dev/null)
+case "$SYSUP" in
+  running|degraded|starting|maintenance) ok "systemd 用户实例可用（$SYSUP）" ;;
+  *)
+    bad "systemd 用户实例不可用（${SYSUP:-无响应}）—— 自救程序无法管理网关服务"
+    say "  → 请在 Windows 终端执行: wsl --shutdown  然后重新双击本程序"
+    exit 4 ;;
+esac
 say "  服务状态: $SYSUP"
 
 # ---------- 第 1 步：快照 ----------
@@ -65,9 +68,14 @@ if [ "$MODE" = "auto" ] && is_up && [ "$ST" = "active" ]; then
   ok "网关健康，无需自救"
   say ""
   say "[5/5] 顺带体检"
-  say "  计划任务: $(timeout 60 openclaw cron list --json >/dev/null 2>&1 && echo 可读 || echo 不可读)"
-  LV=$(ls -t "$W"/state/work/rescue/*.log 2>/dev/null | wc -l)
-  say "  最近备份: $(ls -t /mnt/e/openclaw-backups/*.tar.gz 2>/dev/null | head -1 | xargs -r du -h 2>/dev/null | cut -f1)$(ls -t /mnt/e/openclaw-backups/*.tar.gz 2>/dev/null | head -1 | xargs -r date -r 2>/dev/null '+ %m-%d %H:%M')"
+  say "  计划任务: $(timeout 30 openclaw cron list --json >/dev/null 2>&1 && echo 可读 || echo 不可读)"
+  # 2026-12-10：9p(/mnt/e) 列目录可能卡几分钟，全部加超时；原来 ls 两次无超时会把自救拖死
+  BKF=$(timeout 10 bash -c 'ls -t /mnt/e/openclaw-backups/*.tar.gz 2>/dev/null | head -1')
+  if [ -n "$BKF" ]; then
+    say "  最近备份: $(du -h "$BKF" 2>/dev/null | cut -f1) $(date -r "$BKF" '+%m-%d %H:%M' 2>/dev/null)"
+  else
+    say "  最近备份: 未取到（/mnt/e 超时或为空）"
+  fi
   say ""
   say "结果: 一切正常，不需要修。"; say "日志: $LOG"; exit 0
 fi

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# pre-restart-check.sh v3 —— 重启/关机/升级前的“维护预告”（只读；不改配置、不触发动作）
+# pre-restart-check.sh v4 —— 重启/关机/升级前的“维护预告”（只读；不改配置、不触发动作）
+# 2026-12-10 v4：桌面已只留「果盘」，删掉失效的「OpenClaw一键自救.bat」指令，改为 果盘→果核→维护→一键自救 / 急救包 bat / console-cmd rescue 三条现役路径；补“受影响任务自动补跑”一行；看门狗参数改为实测值。
 # 由维护管家(maint)账号发给主公：动作+项目、原因、预计耗时与完成时间、出问题怎么办、当前快照
 # 用法：
 #   pre-restart-check.sh --push --action restart --item "网关重启" --reason "改配置"
@@ -116,17 +117,23 @@ load="$(cut -d" " -f1 /proc/loadavg 2>/dev/null)"
 mem="$(free -m 2>/dev/null | awk 'NR==2{printf "%d%%", ($3*100)/$2}')"
 root="$(timeout 4 df -h / 2>/dev/null | awk 'NR==2{print $4}')"
 
+AFFECT=""
+case "$ACTION" in
+  restart|upgrade) AFFECT=$'\n· 受影响：重启瞬间在跑的定时任务，由 cron-catchup 开机后自动补跑（最多 6 个轻活），无需手动重发' ;;
+esac
+
 BODY="🔧【维护预告】${LABEL}：${ITEM}
 · 原因：${REASON}
 · 预计耗时：约 ${EST} 秒（${SRC}）
-· 预计完成：${eta}
+· 预计完成：${eta}${AFFECT}
 · 当前快照：pid=${pid} /health=${health} 负载=${load} 内存=${mem} 根盘余=${root}
 
 ⚠️ 出问题怎么办：
-1) 双击桌面「OpenClaw一键自救.bat」→ 选 [1] 自动自救（网关外的独立程序，网关全死也能用）
-2) 或什么都不做：看门狗每 2 分钟检查，掉线自动拉起（30 分钟内最多 3 次，之后告警）
-3) 仍不行：WSL 里跑 bash ${WS}/tools/desktop-rescue.sh，证据包落 state/work/rescue/
-4) 随时喊果果
+1) 自助：桌面「果盘」→ 果核 → 维护 → 一键自救（网关外的独立程序，网关全死也能用）
+2) 果盘打不开：资源管理器进 D:\\果盘\\工具\\急救包，双击「OpenClaw-一键自救.bat」
+3) 或什么都不做：看门狗每 2 分钟检查，30 分钟内最多自动拉起 3 次，超过才告警
+4) 命令行：WSL 里 bash ${WS}/tools/console-cmd.sh rescue，证据包落 state/work/rescue/
+5) 随时喊果果
 时间：${now}"
 
 if [ "$DRY" = "1" ]; then

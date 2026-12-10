@@ -53,12 +53,13 @@
 ## 本机运维要点
 - 网关：openclaw-gateway（systemd 用户单元，18789，token 鉴权）；重启走 restart-gateway.sh（含预告/冲突检查/验收/重拉）
 - 看门狗 oc-gateway-watchdog.timer（2 分钟）；维护期暂停用 touch state/work/.watchdog-pause
-- 桌面唯一入口：果果助手.bat v2.1.0（查看/办事/维护三分区，危险项二次确认），WSL 侧分发器 tools/console-cmd.sh；版本台账 state/desktop-console/version.json
+- 桌面唯一入口：果盘（D:\果盘\应用）→ 果核（查看/办事/维护，危险项二次确认）；WSL 侧分发器 tools/console-cmd.sh；一键自救 = 果核「维护」/ 急救包 OpenClaw-一键自救.bat / `bash tools/console-cmd.sh rescue`，三者同走 tools/desktop-rescue.sh v2（2026-12-10 统一）
 - 网关外自救：tools/desktop-rescue.sh + tools/safe-restart-gateway.sh；网关卡死时仍可用
-- 看板：tools/dashboard-gen.py + tools/dashboard-serve.py（127.0.0.1:18810，请求即重生成）
+- 面板：8899 = 果果助手（guoguo.service，node server.js，实测 200）；18888 = 果盘（tools/guopan.py，实测 200）；**18810 的 dash-serve 单元已不存在，别再按旧文去连**；tools/dashboard-gen.py 只负责生成静态页
 - **ollama 升级成对（2026-12-09 主公令 · R71，A/B 都管）**：A 机用 linux 主包（自带 cuda_v12/v13）；B 机 AMD 必须在主包上叠**同版本** `ollama-windows-amd64-rocm.zip`（安装包只带 CUDA，少了它直接掉回 CPU）。升前 `python3 tools/ollama-upgrade-check.py <版本> [--platform linux]` 验配套包在；升后 `--record <版本> --host A|B --dir <目录>` 记 `state/work/ollama-upgrades.jsonl`；`python3 tools/ollama-rocm-check.py` 每日闸门核 A+B（版本=台账 + 显存 >0）。
 - 任务账本 state/tasks/tasks.json 为唯一真源；页脚任务区由此渲染
 
+- **软件升级（venv 依赖，2026-12-10 立）**：每晚 03:40 `oc-pkg-upgrade.timer` → `tools/pkg-upgrade-nightly.sh`（评估必要性→兼容预审→分组归集→自动批→冒烟→收口）；只自动跑补丁级零耦合批次，耦合/大版进待批、白天半价窗 `pkg-upgrade-apply.sh --force`；每个批次都有 freeze+硬链接快照可秒回滚；流程真源 `docs/软件升级流程-20261210.md`，规则 R77。旧 `pkg-upgrade-gate.sh` 已停用不要重开。
 - 模型日检：`oc-model-sweep.timer` 每日 04:30 零 token 轮测 B 机全部本地模型（`tools/model-sweep.py`，实测口径 128 token 中文+视觉）；结果落 `state/work/model-bench-b.md`，有新模型或失败才推飞书。手动：`python3 tools/model-sweep.py --dry` 看排队、`--force 模型名` 单测。
 - 时间表唯一真源：**docs/调度总表-真源.md**（L0–L3 分级 + 固定槽 + 长任务保完成；建/改任务先对表，别处冲突即改指针）；核验 python3 tools/schedule-audit.py（撞窗 rc=1）、bash tools/r25-l3-window.sh
 
