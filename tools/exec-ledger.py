@@ -62,7 +62,6 @@ def report(a):
     print('已渲染', out)
 
 def retention_import(a):
-    import json
     c = db(); src = os.path.join(W, "state/work/retention-audit.jsonl"); n = 0
     if not os.path.exists(src):
         print("无审计文件"); return

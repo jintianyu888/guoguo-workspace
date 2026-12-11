@@ -11,7 +11,6 @@ DB = os.path.join(WS, "state/tasks/tasks.db")
 CDB = "/home/j/.openclaw/state/openclaw.sqlite"
 BUTLERS = [("maint","维护管家"),("backup","备份管家"),("model","模型管家"),("work","干活管家"),("sheet-music","Hermess")]
 
-import subprocess
 
 def q(sql, args=()):
     c = sqlite3.connect(DB); c.row_factory = sqlite3.Row

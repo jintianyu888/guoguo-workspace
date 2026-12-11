@@ -71,11 +71,14 @@ def quiet_paused():
         d=json.load(open(QUIET)); return set(d.get("paused") or [])
     except Exception: return set()
 
+FH=None
+
 def main():
+    global FH
     action=sys.argv[1] if len(sys.argv)>1 else "auto"
     dry="--dry-run" in sys.argv
     os.makedirs(os.path.dirname(LOCK),exist_ok=True)
-    fh=open(LOCK,"w"); fcntl.flock(fh,fcntl.LOCK_EX)
+    fh=open(LOCK,"w"); FH=fh; fcntl.flock(fh,fcntl.LOCK_EX)
     ph,why=phase()
     st=load_state()
     if action=="status":
@@ -118,5 +121,6 @@ if __name__=="__main__":
     except Exception as e:
         print("ERR",e); sys.exit(1)
     finally:
-        try: fcntl.flock(fh,fcntl.LOCK_UN)
+        try:
+            if FH is not None: fcntl.flock(FH,fcntl.LOCK_UN)
         except Exception: pass

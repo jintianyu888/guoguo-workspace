@@ -1,7 +1,7 @@
 import os
 import json, sys
 def _atomic_write(path, data):
-    import os, tempfile
+    import tempfile
     d = os.path.dirname(path)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".cfg-", suffix=".tmp")
     try:

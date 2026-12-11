@@ -145,6 +145,7 @@ def main():
         elif overdue and (age_h is None or age_h > tol):
             reason, kind = '排程未触发（上次 %.0f 小时前）' % (age_h or 0), 'missed'
 
+        rec = st.get(name, {'date': today, 'attempts': 0})
         up = [u for u, down in UPSTREAM.items() if name in down]
         if up and any(u in failed_up for u in up):
             held.append(name)

@@ -10,6 +10,7 @@
 """
 import argparse, os, socket, struct, sys, json, time, hashlib, datetime
 
+_T0 = time.time()
 def ipp_attr(tag, name, value):
     n = name.encode()
     v = value if isinstance(value, bytes) else value.encode()
@@ -115,6 +116,8 @@ def main():
         size = os.path.getsize(f)
         if a.dry:
             print('[dry] %s（%d B, %s）→ ipp://%s:%d%s' % (f, size, mime, a.host, a.port, a.path)); continue
+        global _T0
+        _T0 = time.time()
         st, n = print_job(a.host, a.port, a.path, f, mime, pages=pgr, media=a.media, sides=a.sides, scaling=a.scaling)
         ok = (st == 0)
         msg = {0: 'successful-ok', 0x0401: 'bad-request', 0x0403: 'forbidden', 0x0405: 'not-found', 0x0406: 'not-allowed', 0x0505: 'format-not-supported'}.get(st, '0x%04x' % st)
@@ -129,7 +132,7 @@ def main():
             except Exception:
                 _pg = 1
             _sp.run(['python3', _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'print-perf.py'), 'record',
-                     '--file', f, '--pages', str(_pg), '--bytes', str(n), '--secs', str(round(time.time() - _t0, 1)),
+                     '--file', f, '--pages', str(_pg), '--bytes', str(n), '--secs', str(round(time.time() - _T0, 1)),
                      '--method', 'ipp631', '--rc', '0' if ok else '1'], capture_output=True, timeout=30)
         except Exception as _e:
             print('  (绩效记录失败: %s)' % _e, file=sys.stderr)
