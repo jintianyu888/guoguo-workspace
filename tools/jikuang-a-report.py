@@ -113,7 +113,7 @@ def report():
     except Exception:
         pass
     payload = {'machine': 'A', 'host': 'GY', 'upSec': up, 'cpu': cpu, 'mem': mem,
-               'disk': disk[:4], 'gpu': g,
+               'disk': disk, 'gpu': g,
                'temps': {'gpu': (g[0]['tempC'] if g and g[0].get('tempC') is not None else None)},
                'diskSmart': _ds,
                'src': 'windows' if w else 'wsl'}
