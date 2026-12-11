@@ -40,6 +40,9 @@ def main():
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}},
         ]}]
     payload = {"model": MODEL, "messages": msgs, "max_tokens": mt}
+    prov = os.environ.get("OR_PROVIDER")
+    if prov:
+        payload["provider"] = {"order": [x for x in prov.split(",") if x], "allow_fallbacks": False}
     d, wall, raw = call(payload)
     ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     open("/tmp/or-%s.json" % ts, "w", encoding="utf-8").write(raw)
