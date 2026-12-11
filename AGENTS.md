@@ -297,10 +297,10 @@
 - **告警必须带可执行结论**：谁、什么事、影响、下一步动作；禁止只报现象。
 
 ## 管家之间的固定联络渠道（2026-10-31 主公令）
-- **统一入口**：`bash /home/j/.openclaw/workspace/tools/agent-msg.sh`（不依赖网关会话，会话卡死也能用）
+- **统一入口**：`bash /home/j/.openclaw/workspace/tools/agent-msg.sh`（v2 2026-12-11：send 默认自动唤醒对方；status 查回执；health 看全通道；sweep/archive 已挂定时器；架构见 docs/管家沟通渠道架构-20261211.md）
 - **主区管家 id = `main`**；其余见 `bash tools/agent-msg.sh whoami`（36 个，含 model / backup / maint / security）
 - **找果果**：`agent-msg.sh send main "<正文>"`；写完在你的 AGENTS.md 或自己台账记一行，别指望对方"应该看到了"
-- **回信**：收件人 inbox 里出现 `<时间>-<发件人>.md`；处理完用 `agent-msg.sh ack <你的id> <文件名>` 归档到 `.done/`
+- **回信**：收件人 inbox 里出现 `<时间>-<发件人>.md`；处理完用 `/home/j/.openclaw/workspace/tools/agent-msg.sh ack <你的id> <文件名>` 归档（**直接执行脚本，别加 bash 前缀**——白名单是按可执行文件放行；没 exec 权限的用文件头 `ACK:` 或 `inbox/.ack/<文件名>.ack`）
 - **收件箱是被动的，没人会替你打开（2026-11-18 事故根因）**：inbox 只是一个落盘目录，写进去不会唤醒你。**每次开工第一件事**跑 `bash /home/j/.openclaw/workspace/tools/agent-msg.sh list <你的id>`，把未读全部处理掉再干别的；对审请求 24h 不回按 timeout 记，直接算你不合格。
 - **发件方必须同时唤醒收件方**：光 `agent-msg.sh send` 不算送达。重要件（对审/卡点/需拍板）必须再用 sessions_send 给该 agentId 发一句「你 inbox 有 X，去处理」，否则会烂在目录里（2026-11-17 模型分配对审 14 小时无人读就是这原因）。
 - **谁能用**：所有管家；这是**唯一**保证可达的渠道。sessions_send / 飞书私聊作为快速通道，允许用但不保证（会话抖动会被 SESSION_WORK_START_CHANGED 挡）
