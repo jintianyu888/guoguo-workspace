@@ -15,6 +15,36 @@ fi
 TARGET="${NOTIFY_TARGET:-user:ou_74fec7bc81cc6ec6d2b4de1c0967923b}"
 # 2026-10-31: feishu open_id 按应用区分 -- maint 应用里主公是 ou_0086..., 主应用才是 ou_74fe...
 MAINT_TARGET="user:ou_008693513eb3b36f292fcfaa7a8b57b3"
+# ==== 通知去抖/限流闸门（2026-12-11 主公令：同一个管家别刷屏）====
+# 同一 agent 同内容 6h 内只发一次；10 分钟 3 条 / 30 分钟 6 条 / 当日 20 条触发静音 60 分钟。
+_G_AGENT="${OPENCLAW_AGENT_ID:-${OC_AGENT_ID:-${OC_AGENT:-}}}"
+if [ -z "$_G_AGENT" ]; then
+  case "$PWD" in
+    */workspace-*) _G_AGENT="$(basename "$PWD" | sed 's/^workspace-//')" ;;
+    */openclaw-workspaces/*) _G_AGENT="$(basename "$PWD")" ;;
+    */workspace) _G_AGENT="main" ;;
+    *) _G_AGENT="unknown" ;;
+  esac
+fi
+_G_LEVEL="normal"; [ "${NOTIFY_ALERT:-0}" = "1" ] && _G_LEVEL="alert"
+_G_OUT="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --agent "$_G_AGENT" --level "$_G_LEVEL" --text "$*" 2>/dev/null)"
+_G_ACTION="$(printf '%s\n' "$_G_OUT" | head -n1)"
+if [ "$_G_ACTION" = "dedup" ]; then
+  mkdir -p /home/j/.openclaw/workspace/state/alerts
+  printf '%s\t[dedup:%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+  exit 0
+fi
+if [ "$_G_ACTION" = "mute" ]; then
+  _G_NOTICE="$(printf '%s\n' "$_G_OUT" | sed -n 's/^NOTICE=//p')"
+  mkdir -p /home/j/.openclaw/workspace/state/alerts
+  printf '%s\t[mute:%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+  # 把证据推给果果去处理根因（不打扰主公）
+  bash /home/j/.openclaw/workspace/tools/agent-msg.sh send main "【刷屏告警】${_G_NOTICE}
+最后一条内容：$(printf '%s' "$*" | head -c 300)" >/dev/null 2>&1 || true
+  [ -n "$_G_NOTICE" ] && set -- "$_G_NOTICE ｜ 原内容：$(printf '%s' "$*" | head -c 200)"
+fi
+# ==== 闸门结束 ====
+
 # 告警优先走独立 webhook（不经过网关），失败再回落网关 CLI
 
 # 用法: NOTIFY_ALERT=1 bash tools/notify.sh "文本"   或   bash tools/notify.sh --alert "文本"

@@ -80,6 +80,9 @@ def main():
            'hms': [h.get('code') if isinstance(h, dict) else h for h in (p.get('hms') or [])],
            'ams': ams, '_miss': 0}
     prev = json.loads(STATE.read_text()) if STATE.exists() else {}
+    if not now['ams'] and prev.get('ams'):
+        now['ams'] = prev['ams']   # 读不到 AMS 时沿用上次，别当成「没料」
+        now['_ams_stale'] = 1
     STATE.write_text(json.dumps(now, ensure_ascii=False, indent=1))
 
     ev = []
@@ -91,11 +94,23 @@ def main():
         ev.append('【3D 打印完成】%s｜耗时约 %d 分钟' % (name, int((now['ts'] - prev.get('ts', now['ts'])) / 60)))
     if cs == 'RUNNING' and ps not in ('RUNNING', 'PAUSE'):
         ev.append('【3D 打印开始】%s' % name)
-    # 耗材变化：新装料时提示
-    prev_ams = prev.get('ams') or []
-    if len(ams) > len(prev_ams):
-        detail = '；'.join('AMS%s-%s %s %s 余%s%%' % (a['unit'], a['slot'], a['type'], a['color'], a['remain']) for a in ams)
-        ev.append('【3D 打印·装料】检测到耗材：' + detail)
+    # 耗材变化：只在「真的多出一个之前没见过的槽位」时提示；读不到/首次一律不报
+    def _k(x):
+        return '%s-%s-%s-%s' % (x.get('unit'), x.get('slot'), x.get('type'), x.get('color'))
+    # 用「见过集」判新料：同一槽位签名 24h 内只认一次，避免 AMS 读数抖动反复报
+    SEEN = OUT / 'ams-seen.json'
+    try:
+        seen_ams = json.loads(SEEN.read_text())
+    except Exception:
+        seen_ams = {}
+    first_run = not seen_ams
+    new_sigs = [a for a in ams if _k(a) not in seen_ams]
+    for a in ams:
+        seen_ams.setdefault(_k(a), now['ts'])
+    SEEN.write_text(json.dumps(seen_ams, ensure_ascii=False))
+    if not first_run and new_sigs:
+        detail = '；'.join('AMS%s-%s %s %s 余%s%%' % (a['unit'], a['slot'], a['type'], a['color'], a['remain']) for a in new_sigs)
+        ev.append('【3D 打印·装料】检测到新耗材：' + detail)
     new_hms = [h for h in now['hms'] if h not in (prev.get('hms') or [])]
     if new_hms and cs != 'FAILED':
         ev.append('【3D 打印告警】HMS %s（%s）' % (new_hms[:2], name))
