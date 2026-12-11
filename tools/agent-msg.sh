@@ -46,6 +46,8 @@ wake() {  # to file
     echo "  bash /home/j/.openclaw/workspace/tools/agent-msg.sh ack $to $f"
     echo
     echo "（这条不是新任务，只提醒你收件；正文以 inbox 文件为准。）"
+    echo
+    echo "注：同发件人更早的未读件可能已被后续结论取代，按「最新结论优先」判断；拿不准先 list 一遍。"
   } > "$payload"
   if ! command -v systemd-run >/dev/null 2>&1; then
     echo "WAKE_ERR: no systemd-run"; return 3
@@ -131,7 +133,7 @@ PY
     else echo "missing"; fi
     ;;
   sweep)
-    AGE=0; WAKE=0; MAXWAKE=48   # 超过 48h 的只报不唤醒，避免翻旧账
+    AGE=0; WAKE=0; MAXWAKE=48; SUPMAX=12   # 超过 48h 的只报不唤醒，避免翻旧账
     for a in "$@"; do
       case "$a" in
         --wake) WAKE=1 ;;
@@ -143,6 +145,8 @@ PY
       esac
       PREV="$a"
     done
+    SUPMAX=${MAXWAKE:-12}
+    [ "$SUPMAX" -gt 12 ] && SUPMAX=12
     NOW=$(date +%s)
     python3 - "$REG" "$AGE" "$NOW" <<'PY' > /tmp/oc-sweep.txt
 import json,os,sys,time
@@ -166,7 +170,19 @@ for a,ws in sorted(reg.items()):
             continue
         thr=10 if b'PRIO:HIGH' in head else age   # 高优先级 10 分钟就催
         if mins>=thr: rows.append((a,f,round(mins)))
-for a,f,m in rows: print(f"{a}\t{f}\t{m}")
+# 同一发件人给同一管家的多封未读：只唤醒最新一封，旧的常被后续结论取代（2026-12-11 模型管家反馈）
+def sender(fn):
+    base = fn[:-3] if fn.endswith('.md') else fn
+    parts = base.split('-')
+    return parts[-1] if len(parts) >= 3 else base
+best = {}
+for a, f, m in rows:
+    k = (a, sender(f))
+    if k not in best or m < best[k][1]:
+        best[k] = (f, m)
+for a, f, m in rows:
+    flag = 'NEW' if best[(a, sender(f))][0] == f or m <= 120 else 'SUP'  # 2h 内的照常提醒，避免漏掉不同话题
+    print(f"{a}\t{f}\t{m}\t{flag}")
 print(f"#TOTAL {len(rows)}", file=sys.stderr)
 PY
     total=$(grep -c '^' /tmp/oc-sweep.txt 2>/dev/null || echo 0)
@@ -175,9 +191,10 @@ PY
     if [ "$WAKE" = "1" ] && [ "$total" -gt 0 ]; then
       woken=0
       sort -t$'\t' -k3 -n /tmp/oc-sweep.txt -o /tmp/oc-sweep.txt 2>/dev/null || true
-      while IFS=$'\t' read -r a f m; do
+      while IFS=$'\t' read -r a f m fl; do
         [ -z "$a" ] && continue
         [ "$a" = "$SELF" ] && { echo "  跳过自己 $f"; continue; }
+        if [ "$fl" = "SUP" ]; then echo "  跳过 $a <- $f（同发件人有更新的未读，按最新结论优先）"; continue; fi
         if [ "$woken" -ge "${WAKE_MAX:-3}" ]; then echo "  本轮唤醒已达上限 ${WAKE_MAX:-3}，其余留到下轮"; break; fi
         # 6 小时内已唤醒过同一件就不再吵（防每 15 分钟刷一遍）
         seen=$(python3 - "$DELIV" "$a" "$f" <<'PY'
@@ -197,7 +214,7 @@ print(0)
 PY
 )
         if [ "$seen" = "1" ]; then echo "  跳过 $a <- $f（6h 内已唤醒）"; continue; fi
-        if [ "$m" -gt $((MAXWAKE * 60)) ]; then echo "  跳过 $a <- $f（龄 ${m}分 > ${MAXWAKE}h，只报不唤醒）"; continue; fi
+        if [ "$m" -gt $((SUPMAX * 60)) ]; then echo "  跳过 $a <- $f（龄 ${m}分 > ${MAXWAKE}h，只报不唤醒）"; continue; fi
         out=$(wake "$a" "$f"); rc="${out##*:}"; unit="${out%%:*}"
         [ "$rc" = "0" ] && woken=$((woken+1))
         log_deliv x "$SELF" "$a" "$f" "sweep" "$unit" "$rc"
