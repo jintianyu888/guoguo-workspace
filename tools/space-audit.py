@@ -85,7 +85,8 @@ for base in ('/mnt/x/openclaw-backups', '/mnt/h/openclaw-backups', '/mnt/d/openc
                 except: pass
 
 # 5) 归档数量 vs 保留策略
-KEEP = {'/mnt/x/openclaw-backups': 2, '/mnt/e/openclaw-backups': 7, '/mnt/h/openclaw-backups': 7,
+# 2026-12-11 主公令（选项1）：X 保留 2→1，与 tools/retention.env KEEP_X 保持一致
+KEEP = {'/mnt/x/openclaw-backups': 1, '/mnt/e/openclaw-backups': 7, '/mnt/h/openclaw-backups': 7,
         '/mnt/d/openclaw-backups': 1, '/mnt/nas/archive/jinyu/openclaw-archives': 0}
 archives = []
 for d, keep in KEEP.items():

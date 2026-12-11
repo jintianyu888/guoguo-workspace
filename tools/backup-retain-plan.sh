@@ -12,7 +12,9 @@ for a in "$@"; do
     *) TARGET="$a" ;;
   esac
 done
-KX=2; KD=1; EW=4; HM=6; ND=7; NW=4; NM=6
+# 2026-12-11 主公令（选项1）：保留份数统一从 retention.env 读，X 由 2 改 1
+[ -f /home/j/.openclaw/workspace/tools/retention.env ] && . /home/j/.openclaw/workspace/tools/retention.env
+KX=${KEEP_X:-1}; KD=${KEEP_D:-1}; EW=4; HM=6; ND=7; NW=4; NM=6
 MINKEEP=2
 dir_of() { case "$1" in X) echo /mnt/x/openclaw-backups;; D) echo /mnt/d/openclaw-backups;; E) echo /mnt/e/openclaw-backups;; H) echo /mnt/h/openclaw-backups;; NAS) echo /mnt/nas/archive/jinyu/openclaw-archives;; esac; }
 names() { ls -1 "$1"/*.tar.gz 2>/dev/null | xargs -r -n1 basename | sort; }
@@ -62,7 +64,8 @@ for disk in $DISKS; do
   done < <(ls -1 "$d"/*.tar.gz 2>/dev/null)
   ntot=$(ls -1 "$d"/*.tar.gz 2>/dev/null | wc -l)
   mk=$MINKEEP
-  [ "$disk" = "D" ] && mk=1
+  # 2026-12-11：X 与 D 保留目标已降到 1 份，保底同步降为 1，否则会永远跳过
+  case "$disk" in D|X) mk=1 ;; esac
   if [ "$cnt" -lt "$mk" ] && [ "$ntot" -gt 0 ]; then
     # 2026-11-21：份数低于保底 = 该盘「存量不足」（镜像没跟上），不是危险状态。
     # 只跳过本盘删除并告警，不再 exit 9 拖垮整个保留流程。

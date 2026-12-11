@@ -8,8 +8,10 @@
 # 默认 DRY（只打印），--apply 才真删；每次删除写台账 state/backup/archive-purge-ledger.jsonl
 import os, sys, json, time, glob, datetime
 
+# 2026-12-11 修：原来漏了 NAS，导致 X 回收站 804G 永远判「副本不足」清不掉
 BASES = ['/mnt/x/openclaw-backups', '/mnt/h/openclaw-backups',
-         '/mnt/d/openclaw-backups', '/mnt/e/openclaw-backups']
+         '/mnt/d/openclaw-backups', '/mnt/e/openclaw-backups',
+         '/mnt/nas/archive/jinyu/openclaw-archives']
 LEDGER = '/home/j/.openclaw/workspace/state/backup/archive-purge-ledger.jsonl'
 MIN_DAYS = 7
 APPLY = '--apply' in sys.argv
