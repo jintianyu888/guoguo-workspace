@@ -39,6 +39,14 @@ if [ "$_G_ACTION" = "mute" ]; then
   mkdir -p /home/j/.openclaw/workspace/state/alerts
   printf '%s\t[mute:%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
   # 把证据推给果果去处理根因（不打扰主公）
+  # 2026-12-12：同一条静音通告 30 分钟内只发一次，避免自己把自己刷屏
+  _SN=/home/j/.openclaw/workspace/state/alerts/spam-notice.last
+  _now=$(date +%s); _last=$(cat "$_SN" 2>/dev/null || echo 0)
+  if [ $((_now - _last)) -lt 1800 ]; then
+    printf '%s\t[spam-notice-suppressed] %s\n' "$(date '+%F %T')" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+    exit 0
+  fi
+  mkdir -p /home/j/.openclaw/workspace/state/alerts; echo "$_now" > "$_SN"
   bash /home/j/.openclaw/workspace/tools/agent-msg.sh send main "【刷屏告警】${_G_NOTICE}
 最后一条内容：$(printf '%s' "$*" | head -c 300)" >/dev/null 2>&1 || true
   [ -n "$_G_NOTICE" ] && set -- "$_G_NOTICE ｜ 原内容：$(printf '%s' "$*" | head -c 200)"
