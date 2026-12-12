@@ -28,7 +28,33 @@ rm -f "$PROBE" 2>/dev/null
 exec 9>"$WS/state/work/nas-push.lock"; flock -n 9 || { say "已有推送在跑，跳过 $N"; exit 0; }
 
 SZ=$(stat -c%s "$F")
-H=$(sha256sum "$F" | awk '{print $1}')
+MT=$(stat -c%Y "$F" 2>/dev/null || echo 0)
+# 2026-12-12 修（双审后版）：/mnt/d 9p 偶发读错/超时会让 sha256sum 输出空，旧版不校验直接比较，
+# 必然判「校验不符」并留 .part（12-11 连续 4 次 3600s 假失败就是这么来的）。
+# 现：sidecar 复用（哈希+尺寸+mtime 三项全等且格式合法才认）→ 否则重算（带 timeout，超时不重试）→ 都失败则明确报错退出。
+H=""
+SC="$F.sha256"
+SCVALID=0
+if [ -f "$SC" ]; then
+  read -r SH SS SM _ < "$SC" 2>/dev/null || true
+  case "${SH:-}" in *[!0-9a-f]*) SH="";; esac
+  if [ ${#SH} -eq 64 ] && [ "${SS:-}" = "$SZ" ] && [ "${SM:-}" = "$MT" ]; then H=$SH; SCVALID=1; fi
+fi
+if [ -z "$H" ]; then
+  for i in 1 2; do
+    # 2026-12-12：直接 sha256sum 大文件走 9p 会 "Cannot allocate memory"（160G 实测必炸），
+    # 改用 dd 分块(8M)管道喂 sha256sum，读侧内存可控。
+    H=$(timeout 3000 dd if="$F" bs=8M iflag=fullblock 2>/dev/null | sha256sum 2>/dev/null | awk '{print $1}'); rc=$?
+    if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then say "❌ 源哈希计算超时(rc=$rc)，本轮不推 $N"; exit 8; fi
+    [ -n "$H" ] && break
+    say "⚠️ 源哈希读取失败，第 $i 次重试 $N"; sleep 5
+  done
+fi
+[ -n "$H" ] || { say "❌ 源文件哈希读取失败，终止 $N（不推，留待下次）"; exit 8; }
+if [ "$SCVALID" = 0 ]; then
+  printf '%s  %s  %s  %s\n' "$H" "$SZ" "$MT" "$N" > "$SC.tmp.$$" 2>/dev/null && sync "$SC.tmp.$$" 2>/dev/null
+  mv -f "$SC.tmp.$$" "$SC" 2>/dev/null || rm -f "$SC.tmp.$$" 2>/dev/null
+fi
 
 # 远端已一致（sidecar 哈希 + 大小）→ 跳过
 if [ -f "$DST/$N" ]; then

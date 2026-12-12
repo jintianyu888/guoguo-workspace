@@ -24,9 +24,9 @@ ICON_DIR = os.path.join(APPS_DIR, 'icons')
 INSTALL_ROOT = os.path.abspath(os.environ.get('GUOPAN_APPS', '/mnt/d/果盘应用'))
 RECYCLE = os.path.join(ROOT, '.recycle')
 CHUNK = 4 * 1024 * 1024
-CMD = '/mnt/c/Windows/System32/cmd.exe'
-PS = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
-RAISE_PS = r'C:\Users\J\AppData\Local\GuoguoPanel\build\raise-window.ps1'
+CMD = os.environ.get('GUOPAN_CMD') or (r'C:\Windows\System32\cmd.exe' if os.name == 'nt' else '/mnt/c/Windows/System32/cmd.exe')
+PS = os.environ.get('GUOPAN_PS') or (r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' if os.name == 'nt' else '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe')
+RAISE_PS = os.environ.get('GUOPAN_RAISE_PS') or r'C:\Users\J\AppData\Local\GuoguoPanel\build\raise-window.ps1'
 for d in (ROOT, RECYCLE, APPS_DIR, INSTALL_ROOT):
     os.makedirs(d, exist_ok=True)
 
@@ -235,7 +235,7 @@ def launch_app(app):
     wd = win_path(os.path.dirname(entry))
     subprocess.Popen([PS, '-NoProfile', '-Command',
                       "Start-Process -FilePath '%s' -WorkingDirectory '%s'" % (win_path(entry), wd)],
-                     cwd='/mnt/c', close_fds=True)
+                     cwd=(os.environ.get('GUOPAN_LAUNCH_CWD') or ('C:\\' if os.name == 'nt' else '/mnt/c')), close_fds=True)
     return entry
 
 
@@ -925,7 +925,7 @@ function loadApps(){
   $('appSum').textContent='读取中…';
   fetch('/api/apps'+location.search,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.ok) throw new Error(d.error||'读取失败');
-    APPS=d.apps||[];LOCAL=HELPER||(!!d.local&&(LOCALMODE||PROBED===true));
+    APPS=d.apps||[];LOCAL=HELPER||(!!d.local&&(LOCALMODE||PROBED===true||!/[?&]mode=lan(&|$)/.test(location.search)));
     if(HELPER){
       return fetch('/local/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(m){
         APPS.forEach(function(a){var v=m[a.id];if(v)a.state=(v===a.version?'installed':'update');});
