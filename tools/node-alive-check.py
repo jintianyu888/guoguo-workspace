@@ -15,6 +15,22 @@ WS = '/home/j/.openclaw/workspace'
 STATE = os.path.join(WS, 'state', 'work', 'node-alive.json')
 STALE_MIN = int(os.environ.get('NODE_STALE_MIN', '30'))
 DEDUP_H = 6
+# 2026-12-13：常关机机器（C 媒体库 / D 笔记本）按设计长期离线，不该每 6 小时报一次。
+# 名单放 state/work/node-alive-ignore.json，可随时增删；名单里的节点只记录不告警。
+IGNORE_PATH = os.path.join(WS, 'state', 'work', 'node-alive-ignore.json')
+DEFAULT_IGNORE = ['C-Library', 'D-Laptop']
+
+
+def ignore_names():
+    try:
+        with open(IGNORE_PATH, encoding='utf-8') as f:
+            data = json.load(f)
+        names = data.get('names') if isinstance(data, dict) else data
+        if isinstance(names, list):
+            return set(str(n) for n in names)
+    except Exception:
+        pass
+    return set(DEFAULT_IGNORE)
 
 OC_CANDIDATES = ('/home/j/.npm-global/bin/openclaw', '/home/j/.openclaw/tmp/agent-cli/openclaw')
 
@@ -40,9 +56,13 @@ def main():
         try: st = json.load(open(STATE))
         except Exception: st = {}
     now = int(time.time() * 1000)
-    stale, fresh = [], []
+    stale, fresh, ignored = [], [], []
+    skip = ignore_names()
     for n in nodes():
         name = n.get('displayName') or n.get('nodeId', '')[:8]
+        if name in skip:
+            ignored.append(name)
+            continue
         last = n.get('lastConnectedAtMs') or 0
         disc = n.get('lastDisconnectedAtMs') or 0
         connected = n.get('connected')
@@ -57,10 +77,10 @@ def main():
                           'last': time.strftime('%Y-%m-%d %H:%M', time.localtime(last / 1000)) if last else 'never'})
         else:
             fresh.append(name)
-    out = {'checked_at': time.strftime('%Y-%m-%dT%H:%M:%S'), 'stale': stale, 'fresh': fresh}
+    out = {'checked_at': time.strftime('%Y-%m-%dT%H:%M:%S'), 'stale': stale, 'fresh': fresh, 'ignored': ignored}
     json.dump(out, open(STATE, 'w'), ensure_ascii=False, indent=1)
     if not stale:
-        print('NODE_OK %d 台在期：%s' % (len(fresh), ','.join(fresh)))
+        print('NODE_OK %d 台在期：%s（忽略 %d 台常关机）' % (len(fresh), ','.join(fresh), len(ignored)))
         st.pop('last_alert_ts', None)
         json.dump(st, open(STATE + '.dedup', 'w'))
         return 0
