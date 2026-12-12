@@ -13,7 +13,18 @@ set -uo pipefail
 REG=/home/j/.openclaw/state/agents-registry.json
 IDX=/home/j/.openclaw/state/agent-msg-index.jsonl
 DELIV=/home/j/.openclaw/workspace/state/work/agent-msg-delivery.jsonl
-SELF="${AGENT_ID:-main}"
+# 2026-12-12 修：以前凡未显式设 AGENT_ID 的管家发件一律署名 main（maker 已踩坑）。
+# 现按��定顺序推断：显式 AGENT_ID > 工作目录/project 路径推断 > main。
+infer_self() {
+  local d="${OPENCLAW_WORKSPACE:-$PWD}"
+  case "$d" in
+    */openclaw-workspaces/*) d="${d#*/openclaw-workspaces/}"; printf '%s' "${d%%/*}"; return;;
+    */.openclaw/workspace-*) d="${d##*/.openclaw/workspace-}"; printf '%s' "${d%%/*}"; return;;
+    */.openclaw/workspace) printf 'main'; return;;
+  esac
+  printf 'main'
+}
+SELF="${AGENT_ID:-$(infer_self)}"
 cmd="${1:-whoami}"; shift || true
 
 ws_of() {

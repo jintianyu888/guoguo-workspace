@@ -44,8 +44,14 @@ if [ -z "$H" ]; then
   for i in 1 2; do
     # 2026-12-12：直接 sha256sum 大文件走 9p 会 "Cannot allocate memory"（160G 实测必炸），
     # 改用 dd 分块(8M)管道喂 sha256sum，读侧内存可控。
-    H=$(timeout 3000 dd if="$F" bs=8M iflag=fullblock 2>/dev/null | sha256sum 2>/dev/null | awk '{print $1}'); rc=$?
+    ERR=/tmp/.push-dd.$$; rm -f "$ERR"
+    H=$(timeout 3000 dd if="$F" bs=8M iflag=fullblock 2>"$ERR" | sha256sum 2>/dev/null | awk '{print $1}'); rc=$?
+    # 2026-12-12 加硬断言：dd 静默短读/读错时哈希会「看似正常但内容不对」（实测踩过），
+    # 必须核对 dd 自报的字节数 == 文件大小，否则判失败。
+    NBR=$(grep -oE '[0-9]+ bytes' "$ERR" 2>/dev/null | tail -1 | awk '{print $1}')
+    rm -f "$ERR"
     if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then say "❌ 源哈希计算超时(rc=$rc)，本轮不推 $N"; exit 8; fi
+    if [ -n "${NBR:-}" ] && [ "$NBR" != "$SZ" ]; then say "❌ 源哈希字节数不符（读到 ${NBR} / 应有 $SZ），本轮不推 $N"; exit 8; fi
     [ -n "$H" ] && break
     say "⚠️ 源哈希读取失败，第 $i 次重试 $N"; sleep 5
   done
