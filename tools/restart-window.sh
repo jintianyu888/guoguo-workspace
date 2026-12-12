@@ -43,7 +43,9 @@ SC=$(timeout 240 bash "$W/tools/console-cmd.sh" selfcheck 2>&1) || SC_RC=$?
 echo "$SC" > "$W/state/work/pre-restart-selfcheck.txt"
 VERDICT=$(printf '%s\n' "$SC" | grep -oE 'PASS [0-9]+ / WARN [0-9]+ / FAIL [0-9]+' | tail -1)
 PASSN=$(printf '%s' "$VERDICT" | sed -n 's/.*PASS \([0-9]\{1,\}\) .*/\1/p')
+WARNCOUNT=$(printf '%s' "$VERDICT" | sed -n 's/.*WARN \([0-9]\{1,\}\) .*/\1/p')
 FAILN=$(printf '%s' "$VERDICT" | sed -n 's/.*FAIL \([0-9]\{1,\}\)$/\1/p')
+TOTN=$(( ${PASSN:-0} + ${WARNCOUNT:-0} + ${FAILN:-0} ))
 WARNL=$(printf '%s\n' "$SC" | grep -E '^⚠️' | head -4)
 say "自检结论：${VERDICT:-未取到} rc=$SC_RC"
 
@@ -53,9 +55,11 @@ if [ "$SC_RC" -ne 0 ] || [ -z "$VERDICT" ] || [ -z "$PASSN" ] || [ -z "$FAILN" ]
   notify "【重启窗口】自检结果不可信（空输出/格式变化/命令失败），已按失败关闭取消重启。详见 state/work/pre-restart-selfcheck.txt"
   exit 5
 fi
-if [ "$PASSN" -lt 10 ]; then
-  say "自检通过项仅 $PASSN 项（<10）→ 结果不可信，取消重启"
-  notify "【重启窗口】自检通过项异常（$PASSN 项），取消重启"
+# 2026-12-12 修：原判「PASS<10」在盘位缺失（/mnt/e、/mnt/h 项被跳过）时误判不可信，
+# 导致每日重启被静默取消。改为判「实际执行项总数」：PASS+WARN+FAIL >= 10 且 PASS >= 6。
+if [ "$TOTN" -lt 10 ] || [ "$PASSN" -lt 6 ]; then
+  say "自检执行项不足（PASS $PASSN / WARN ${WARNCOUNT:-?} / 合计 $TOTN，阈值 合计>=10 且 PASS>=6）→ 结果不可信，取消重启"
+  notify "【重启窗口】自检项异常（PASS $PASSN / 合计 $TOTN），取消重启"
   exit 5
 fi
 

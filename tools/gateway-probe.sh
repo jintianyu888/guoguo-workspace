@@ -5,6 +5,12 @@ export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 W=/home/j/.openclaw/workspace
 probe(){ curl -s -o /dev/null -w '%{http_code}' -m 10 http://127.0.0.1:18789/ 2>/dev/null; }
 
+# 2026-12-12：计划重启/维护期间不探活，避免把正常重启误报成"探活自愈"（08:36 窗口重启后被误报）
+[ -f "$W/state/work/.watchdog-pause" ] && exit 0
+_st=$(systemctl --user show openclaw-gateway -p ActiveState --value 2>/dev/null)
+[ "$_st" = "activating" ] && exit 0
+if systemctl --user list-jobs 2>/dev/null | grep -q 'openclaw-gateway\.service'; then exit 0; fi
+
 # 2026-11-01 保活自愈：保活进程不在时先补一个，避免本探针成为"最后一个会话"触发整机关机
 if ! pgrep -fx "/bin/sh -c while true; do sleep 3600; done" >/dev/null 2>&1; then
   /mnt/c/Windows/System32/schtasks.exe /Run /TN WSL-KeepAlive >/dev/null 2>&1 || true
