@@ -11,7 +11,7 @@
 # 用法：
 #   usage-meter.py collect        # 增量采集（给定时任务用）
 #   usage-meter.py report [天数]  # 汇总打印，默认 7 天
-import sqlite3, json, os, sys, glob
+import sqlite3, json, os, sys, glob, time, subprocess
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 
@@ -41,9 +41,82 @@ def save_state(s):
     with open(tmp,'w') as f: json.dump(s,f)
     os.replace(tmp, STATE_PATH)
 
+def load_job_kinds(max_age_h=24):
+    """jobId -> payload kind（agentTurn/command）。只有 agentTurn 才可能产生模型调用。"""
+    path = f'{W}/state/ledger/job-kinds.json'
+    try:
+        st = os.stat(path)
+        if (time.time() - st.st_mtime) < max_age_h * 3600:
+            with open(path) as f:
+                return json.load(f)
+    except Exception:
+        pass
+    kinds = {}
+    try:
+        out = subprocess.run(['openclaw', 'cron', 'list', '--json'], capture_output=True, timeout=40).stdout
+        d = json.loads(out.decode('utf-8', 'ignore') or '{}')
+        for j in (d.get('jobs') or []):
+            kinds[j.get('id')] = ((j.get('payload') or {}).get('kind') or '').strip() or 'unknown'
+        if kinds:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + '.tmp'
+            with open(tmp, 'w') as f:
+                json.dump(kinds, f)
+            os.replace(tmp, path)
+    except Exception as e:
+        print(f'WARN job-kinds: {e}', file=sys.stderr)
+    return kinds
+
+def load_job_runs(days=3):
+    """从 jobs.db 取近 N 天定时任务运行窗口，供 ledger 打 jobId。
+    只读打开（mode=ro）。返回 {agent: [(start_ms, end_ms, job_id, name, receipt)]}"""
+    idx = defaultdict(list)
+    db = f'{W}/state/ledger/jobs.db'
+    if not os.path.exists(db):
+        return idx
+    cut = (datetime.now(TZ) - timedelta(days=days)).strftime('%F %T')
+    kinds = load_job_kinds()
+    try:
+        c = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
+        for job_id, name, agent, started, finished, secs, receipt in c.execute(
+                'SELECT job_id, name, agent, started, finished, seconds, receipt_id FROM runs WHERE started >= ?', (cut,)):
+            if kinds and kinds.get(job_id) != 'agentTurn':
+                continue
+            try:
+                st = datetime.strptime(started, '%Y-%m-%d %H:%M:%S').replace(tzinfo=TZ)
+            except Exception:
+                continue
+            s = int(st.timestamp() * 1000)
+            dur = float(secs or 0)
+            fin = finished or started
+            try:
+                et = datetime.strptime(fin, '%Y-%m-%d %H:%M:%S').replace(tzinfo=TZ)
+                e = int(et.timestamp() * 1000)
+            except Exception:
+                e = s
+            e = max(e, s + int(dur * 1000))
+            idx[agent].append((s, e, job_id, name, receipt))
+        c.close()
+    except Exception as e:
+        print(f'WARN job-runs: {e}', file=sys.stderr)
+    return idx
+
+
+def match_job(idx, agent, ts):
+    """按时间窗把一次调用归到定时任务；不在任何窗口内 = 对话调用（jobId=null）"""
+    best = None
+    for s, e, job_id, name, receipt in idx.get(agent, ()):
+        if s - 30000 <= ts <= e + 120000:
+            width = e - s
+            key = (width, abs(ts - s))
+            if best is None or key < best[0]:
+                best = (key, job_id, name, receipt)
+    return best and (best[0][1], best[1], best[2], best[3])
+
 def collect():
     os.makedirs(OUT, exist_ok=True)
     state = load_state()
+    jidx = load_job_runs(int(os.environ.get('METER_JOB_DAYS','3')))
     ledger = open(f'{OUT}/ledger.jsonl','a', buffering=1)
     n_new = 0
     for db in sorted(glob.glob('/home/j/.openclaw/agents/*/agent/openclaw-agent.sqlite')):
@@ -82,7 +155,14 @@ def collect():
                     'reasoning': u.get('reasoningTokens',0),
                     'cost_list': round(float(cost.get('total',0) or 0),6),
                     'cost_marginal': 0.0 if is_subscribed(model) else round(float(cost.get('total',0) or 0),6),
+                    'agentId': agent,
+                    'jobId': None,
+                    'jobName': None,
+                    'runId': None,
                 }
+                _mj = match_job(jidx, agent, ts)
+                if _mj:
+                    rec['jobId'], rec['jobName'], rec['runId'] = _mj[1], _mj[2], _mj[3]
                 ledger.write(json.dumps(rec, ensure_ascii=False)+'\n')
                 n_new += 1
             c.close()

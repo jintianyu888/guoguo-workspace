@@ -230,7 +230,12 @@ def launch_app(app):
     entry = meta.get('entryAbs') or os.path.join(INSTALL_ROOT, app['id'], app.get('entry', ''))
     if not os.path.isfile(entry):
         raise ValueError('程序文件不见了，请点更新重装')
-    subprocess.Popen([CMD, '/c', 'start', '', win_path(entry)], close_fds=True)
+    # 2026-12-12: 不能继承 WSL 的 cwd（cmd 报 UNC 不支持后落到 C:\Windows，
+    # 便携程序按相对路径读 ini 就失败）。固定 cwd=/mnt/c 并显式给工作目录。
+    wd = win_path(os.path.dirname(entry))
+    subprocess.Popen([PS, '-NoProfile', '-Command',
+                      "Start-Process -FilePath '%s' -WorkingDirectory '%s'" % (win_path(entry), wd)],
+                     cwd='/mnt/c', close_fds=True)
     return entry
 
 
@@ -274,6 +279,7 @@ def apps_payload(h):
             'package': a.get('package', ''),
             'kind': a.get('kind') or 'portable',
             'url': a.get('url') or '',
+            'webUrl': a.get('webUrl') or '',
             'state': st,
             'installedVersion': (meta or {}).get('version'),
             'installedAt': (meta or {}).get('installedAt'),
@@ -928,6 +934,7 @@ function act(a,action){
   return fetch('/api/apps/action'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:a.id,action:action})}).then(function(r){return r.json()});
 }
 function actionLabel(a){
+  if(a.webUrl) return '打开';
   if(a.kind==='link') return '打开';
   if(a.state==='new') return LOCAL?'安装':'下载';
   if(a.state==='update') return LOCAL?'自动更新':'下载新版';
@@ -958,6 +965,7 @@ function renderApps(){
   if(LOCAL&&todo.length&&!AUTO){setTimeout(function(){autoUpdate(todo)},HELPER?1500:0)}
 }
 function runApp(a,card){
+  if(a.webUrl){window.open(a.webUrl,'_blank','noopener');toast('已打开 '+a.name);return;}
   if(a.kind==='link'){
     window.open(a.url,'_blank','noopener');
     toast('已打开 '+a.name);
