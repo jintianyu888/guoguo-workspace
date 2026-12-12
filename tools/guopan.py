@@ -853,7 +853,7 @@ footer b{color:#93b4cf;font-weight:600}
 <header>
   <img class="logoimg" src="/icon-512.png" alt="">
   <div><h1>果盘</h1><div class="sub">点图标就装好 · 自动下载与更新</div></div>
-  <div class="right"><span class="pill" id="mode">连接中</span><button class="btn" id="refresh">刷新</button></div>
+  <div class="right"><button class="btn" id="refresh">刷新</button></div>
 </header>
 
 <div class="tabs">
@@ -894,6 +894,16 @@ footer b{color:#93b4cf;font-weight:600}
 <script>
 var $=function(id){return document.getElementById(id)};
 var APPS=[];var LOCAL=false;var HELPER=(location.port==='18890'||location.port==='18891');
+var LOCALMODE=/[?&]mode=local(&|$)/.test(location.search)||location.hostname==='127.0.0.1'||location.hostname==='localhost';
+var PROBED=null;
+function probeLocal(cb){
+  var img=new Image(),done=false;
+  var fin=function(ok){if(done)return;done=true;cb(ok)};
+  var t=setTimeout(function(){fin(false)},1200);
+  img.onload=function(){clearTimeout(t);fin(true)};
+  img.onerror=function(){clearTimeout(t);fin(false)};
+  img.src='http://localhost:18888/icon-192.png?probe='+Date.now();
+}
 function human(n){if(!n)return '0 B';var u=['B','KB','MB','GB','TB'],i=0,x=n;while(x>=1024&&i<u.length-1){x/=1024;i++}return (i?x.toFixed(x>=10?0:1):x)+' '+u[i]}
 function toast(t){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove('on')},2600)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -902,9 +912,7 @@ function loadApps(){
   $('appSum').textContent='读取中…';
   fetch('/api/apps'+location.search,{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
     if(!d.ok) throw new Error(d.error||'读取失败');
-    APPS=d.apps||[];LOCAL=!!d.local||HELPER;
-    $('mode').textContent=HELPER?'本机缓存 · 点开即用':(LOCAL?'本机 · 可直接安装':'局域网 · 点图标下载');
-    $('mode').className='pill'+(LOCAL?'':' lan');
+    APPS=d.apps||[];LOCAL=HELPER||(!!d.local&&(LOCALMODE||PROBED===true));
     if(HELPER){
       return fetch('/local/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(m){
         APPS.forEach(function(a){var v=m[a.id];if(v)a.state=(v===a.version?'installed':'update');});
@@ -1107,7 +1115,7 @@ $('drop').ondragover=function(e){e.preventDefault();this.classList.add('hot')};
 $('drop').ondragleave=function(){this.classList.remove('hot')};
 $('drop').ondrop=function(e){e.preventDefault();this.classList.remove('hot');enqueue(e.dataTransfer.files)};
 $('addr').textContent=location.origin;
-loadApps();
+probeLocal(function(ok){PROBED=ok;loadApps()});
 </script>
 </body>
 </html>'''
