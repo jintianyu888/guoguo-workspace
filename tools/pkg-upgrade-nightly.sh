@@ -59,4 +59,5 @@ if [ "$MAN_N" -gt 0 ]; then
     touch "$OUT/notified-$(date +%F)"
   fi
 fi
+timeout 180 python3 "$W/tools/upgrade-report.py" --push >/dev/null 2>&1 || true
 say "===== 结束 ====="

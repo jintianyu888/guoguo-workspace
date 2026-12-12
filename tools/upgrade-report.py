@@ -1,382 +1,202 @@
 #!/usr/bin/env python3
-"""upgrade-report.py — 每次升级后的完整报告 + 系统总账 + 评分
-
-用法:
-  python3 tools/upgrade-report.py --from 2026.12.2 --to 2026.12.3
-  python3 tools/upgrade-report.py --check
-
-产出:
-  state/reports/upgrade-report-<to>-<ts>.md   完整报告
-  state/reports/upgrade-report-<to>.summary.txt  飞书摘要（upgrade-panel 推送）
-  state/upgrade/score-history.jsonl           评分历史（每次升级一条）
-  docs/系统升级总账.md                         累计总账（每次重写）
+"""upgrade-report.py —— 升级报告生成器（每次升级后必须出，零 token）
+数据源：state/rollback/pkg/<时间戳>/<venv>/{freeze-before,freeze-after,smoke.log}
+        state/work/pkgup/applied.jsonl（批次与结果）
+        state/work/component-status.json（npm / yt-dlp / apt 现状）
+用法：python3 tools/upgrade-report.py [--date YYYY-MM-DD] [--push] [--json]
+输出：docs/升级报告-<日期>.md + state/work/upgrade-reports.jsonl
+判定：smoke.log 里 SMOKE_OK 数 >0 且无 SMOKE_FAIL 且 result=ok → 合格
 """
-import argparse
-import datetime
-import glob
-import importlib.util
-import json
-import os
-import re
-import subprocess
-import sys
+import argparse, glob, json, os, re, subprocess, sys, time
 
-WS = "/home/j/.openclaw/workspace"
-LOG = os.path.join(WS, "state/work/upgrade-panel.log")
-REPORTS = os.path.join(WS, "state/reports")
-SCORE_HIST = os.path.join(WS, "state/upgrade/score-history.jsonl")
-LEDGER = os.path.join(WS, "state/work/upgrade-ledger.jsonl")
-TOTAL_DOC = os.path.join(WS, "docs/系统升级总账.md")
-sys.path.insert(0, os.path.join(WS, "tools"))
+W = "/home/j/.openclaw/workspace"
+ROLL = os.path.join(W, "state/rollback/pkg")
+APPLIED = os.path.join(W, "state/work/pkgup/applied.jsonl")
+CSTAT = os.path.join(W, "state/work/component-status.json")
+LEDGER = os.path.join(W, "state/work/upgrade-reports.jsonl")
+ENV = dict(os.environ, PATH="/home/j/.npm-global/bin:/home/j/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
 
 
-def load_uc():
-    p = os.path.join(WS, "tools/upgrade-changelog.py")
-    spec = importlib.util.spec_from_file_location("upgrade_changelog", p)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-UC = load_uc()
-
-
-def sh(cmd, timeout=30):
+def read_freeze(p):
+    d = {}
     try:
-        return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
-    except Exception:
-        return ""
+        for line in open(p, encoding="utf-8", errors="ignore"):
+            line = line.strip()
+            if "==" in line:
+                n, v = line.split("==", 1)
+                d[n.strip().lower()] = v.strip()
+    except FileNotFoundError:
+        pass
+    return d
 
 
-def log_section(frm, to):
-    if not os.path.exists(LOG):
-        return "", "", []
-    lines = open(LOG, encoding="utf-8", errors="replace").read().splitlines()
-    start = None
-    for i, ln in enumerate(lines):
-        if "升级开始" in ln and f"当前={frm}" in ln and f"目标={to}" in ln:
-            start = i
-    if start is None:
-        return "", "", []
+def applied_records():
     out = []
-    end_ts = ""
-    for ln in lines[start:]:
-        out.append(ln)
-        m = re.match(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]", ln)
-        if m:
-            end_ts = m.group(1)
-        if "升级结束" in ln:
-            break
-    start_ts = ""
-    m = re.match(r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]", out[0]) if out else None
-    if m:
-        start_ts = m.group(1)
-    return start_ts, end_ts, out
-
-
-def duration_text(start, end):
     try:
-        a = datetime.datetime.strptime(start, "%Y-%m-%d %H:%M:%S")
-        b = datetime.datetime.strptime(end, "%Y-%m-%d %H:%M:%S")
-        s = int((b - a).total_seconds())
-        return f"{s // 60} 分 {s % 60} 秒"
-    except Exception:
-        return "未采集"
-
-
-def find_post_file(day):
-    files = sorted(glob.glob(os.path.join(WS, "state/work/post-upgrade-*.md")))
-    day = day.replace("-", "")
-    for f in reversed(files):
-        if day in os.path.basename(f):
-            return f
-    return files[-1] if files else ""
-
-
-def last_integrity():
-    p = os.path.join(WS, "state/work/backup-integrity.log")
-    if not os.path.exists(p):
-        return "", ""
-    lines = [x for x in open(p, encoding="utf-8", errors="replace").read().splitlines() if x.strip()]
-    for ln in reversed(lines):
-        if " PASS " in ln:
-            return "PASS", ln
-    return "未采集", lines[-1] if lines else ""
-
-
-def gateway_rss():
-    pid = sh("pgrep -f 'openclaw/dist/index.js' | head -1")
-    if not pid:
-        return 0
-    out = sh(f"ps -o rss= -p {pid}")
-    try:
-        return int(out.strip()) // 1024
-    except Exception:
-        return 0
-
-
-def main_points(text):
-    try:
-        return UC.main_points(text)
-    except Exception:
-        return []
-
-
-def regression_hits(text):
-    pats = r"regression|crash|data loss|corrupt|broken|deadlock|leak"
-    return len(re.findall(pats, text, re.I))
-
-
-def score_now(to, post_text, integrity_ok, agents, cron, snapshot, health, notes_text):
-    stable = 20 if health == "200" else 0
-    stable += 20 if "PASS" in (post_text or "") else 0
-    data = 30 if integrity_ok else 0
-    up = 10 if sh("openclaw --version 2>/dev/null") and to in sh("openclaw --version 2>/dev/null") else 0
-    up += 10 if agents >= 30 and cron >= 90 else 0
-    up += 10 if snapshot and os.path.isdir(snapshot) else 0
-    health_score = stable + data + up
-    mp = main_points(notes_text)
-    reg = regression_hits(notes_text)
-    v = min(5, len(mp)) - 2 * reg
-    v = max(-5, min(5, v))
-    return health_score, v, mp, reg, stable, data, up
-
-
-def read_scores():
-    out = []
-    if os.path.exists(SCORE_HIST):
-        for ln in open(SCORE_HIST, encoding="utf-8"):
-            ln = ln.strip()
-            if ln:
+        for line in open(APPLIED, encoding="utf-8", errors="ignore"):
+            line = line.strip()
+            if line:
                 try:
-                    out.append(json.loads(ln))
+                    out.append(json.loads(line))
                 except Exception:
                     pass
+    except FileNotFoundError:
+        pass
     return out
 
 
-def write_total_doc(score, rec, known):
-    rows = read_scores()
-    md = ["# 系统升级总账", "",
-          "> 评分口径：2026-09-20 第一次使用 = 100 分。每次升级按版本影响给 -5–+5，系统总分 = 100 + 历次影响累计；"
-          "可超过 100 表示优于第一天。健康分 H（稳定 40 + 数据 30 + 升级完整性 30）为当前实测健康度，独立展示。",
-          "",
-          "## 评分记录", ""]
-    for r in rows:
-        frm = r.get("from") or r.get("frm") or "?"
-        md.append(f"- {r.get('ts','')}｜{frm} → {r.get('to','?')}｜{r.get('result','?')}｜"
-                  f"H {r.get('health_score','')}｜本次 {r.get('version_impact',''):+d}｜"
-                  f"总分 {r.get('total','')}（较基准 {r.get('delta_baseline',''):+d}）")
-    md += ["", "## 历史升级尝试（有记录但缺原始指标，标未采集）", ""]
-    if known:
-        for k in known[-12:]:
-            md.append(f"- {k}")
-    else:
-        md.append("- 无可解析历史")
-    md += ["", "## 说明", "",
-           "- 2026-09-20 至 2026-12-06 的升级记录分散在 upgrade-ledger.jsonl / upgrade-history.md，"
-           "多数缺升级前后指标，故不补算分数，只列有据可查的尝试。",
-           "- 从 2026-12-07 起，每次升级成功/失败都会自动生成本报告并追加一行评分。",
-           "- 完整单次报告在 state/reports/upgrade-report-<版本>-<时间>.md。", ""]
-    open(TOTAL_DOC, "w", encoding="utf-8").write("\n".join(md))
+def batch_dirs(day):
+    pat = os.path.join(ROLL, day.replace("-", "") + "-*", "*")
+    return sorted(glob.glob(pat))
 
 
-def known_history():
-    if not os.path.exists(LEDGER):
-        return []
-    rows = []
-    for ln in open(LEDGER, encoding="utf-8"):
-        ln = ln.strip()
-        if not ln:
-            continue
-        try:
-            d = json.loads(ln)
-        except Exception:
-            continue
-        if d.get("stage") in ("install", "rollback", "abort"):
-            ts = d.get("ts", "")
-            if len(ts) >= 13:
-                ts = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]} {ts[9:11]}:{ts[11:13]}"
-            rows.append(f"{ts} {d.get('stage')}：{d.get('msg','')}")
-    return rows
-
-
-def generate(frm, to, append_score=True):
-    start, end, lines = log_section(frm, to)
-    day = start[:10] if start else datetime.date.today().isoformat()
-    post = find_post_file(day)
-    post_text = open(post, encoding="utf-8", errors="replace").read() if post and os.path.exists(post) else ""
-    notes_path = os.path.join(REPORTS, f"upgrade-notes-{to}.md")
-    notes_text = open(notes_path, encoding="utf-8", errors="replace").read() if os.path.exists(notes_path) else ""
-    if not notes_text:
-        notes_text = post_text
-    health = sh("curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:18789/health") or "未采集"
-    ver = sh("openclaw --version 2>/dev/null")
-    m = re.search(r"\d{4}\.\d+\.\d+", ver)
-    cur = m.group(0) if m else ""
-    am = re.search(r"agents=(\d+)", "\n".join(lines) + "\n" + post_text)
-    cm = re.search(r"cron=(\d+)", "\n".join(lines) + "\n" + post_text)
-    pm = re.search(r"插件 (\d+) 个", post_text)
-    agents = int(am.group(1)) if am else 0
-    cron = int(cm.group(1)) if cm else 0
-    plugins = int(pm.group(1)) if pm else 0
-    integ, integ_line = last_integrity()
-    snap = ""
-    for ln in lines:
-        if "快照数据库" in ln:
-            snap = ln.split("→")[-1].strip()
-    rss = gateway_rss()
-    disk = sh("df -Pk / | awk 'NR==2{print int($4/1024/1024)}'")
-    hscore, vscore, mp, reg, stable, data, up = score_now(to, post_text, integ == "PASS", agents, cron, snap, health, notes_text)
-    result = "ok" if cur == to and health == "200" else "fail"
-    if result != "ok" and vscore > 0:
-        vscore = -2
-    prev = read_scores()
-    if append_score:
-        prev_total = prev[-1]["total"] if prev else 100
-        total = prev_total + vscore
-        delta = vscore
-    else:
-        match = [r for r in prev if r.get("to") == to and ((r.get("from") or r.get("frm")) == frm)]
-        if match:
-            total = match[-1].get("total", 100)
-            vscore = match[-1].get("version_impact", vscore)
-        else:
-            total = prev[-1]["total"] if prev else 100
-        delta = vscore
-    baseline_delta = total - 100
-    ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
-    rid = f"{to}-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
-    path = os.path.join(REPORTS, f"upgrade-report-{rid}.md")
-
-    # 摘要段
-    mp_text = "\n".join(f"- {x}" for x in mp) if mp else "- 未命中自动重点规则"
-    md = [f"# 升级报告 — OpenClaw {frm} → {to}", "",
-          f"生成：{ts}｜结果：{result}｜耗时：{duration_text(start, end)}",
-          f"时间：{start or '未采集'} → {end or '未采集'}", "",
-          "## 一、升级前准备", "",
-          f"- 磁盘可用：{disk or '未采集'}G",
-          f"- 预检：{'通过' if any('upgrade-preflight.sh 通过' in x for x in lines) else '未采集/未通过'}",
-          f"- 四库快照：{snap or '未采集'}",
-          f"- 备份完整性：{integ}（{(integ_line or '未采集')[:160]}）", "",
-          "## 二、升级过程（日志时间线）", ""]
-    keys = ("预检", "快照", "停止网关", "npm i -g", "安装后版本", "doctor rc=", "启动网关", "health=", "清单：", "稳定自检", "兼容自检", "版本对账", "升级结束")
-    for ln in lines:
-        if not re.match(r"^\[\d{4}-\d{2}-\d{2}", ln):
-            continue
-        if any(k in ln for k in keys):
-            md.append(f"- {ln}")
-        if len(md) > 80:
-            break
-    md += ["", "## 三、升级后检查", "",
-           f"- 网关 health：{health}",
-           f"- 版本：{cur or '未采集'}（目标 {to}）",
-           f"- agents={agents}｜cron={cron}｜plugins={plugins or '未采集'}",
-           f"- 兼容自检：{'PASS' if 'PASS' in post_text else '未采集/FAIL'}（{os.path.basename(post) if post else '无文件'}）",
-           f"- 网关 RSS：{rss or '未采集'} MB｜根分区可用：{disk or '未采集'}G", "",
-           "## 四、这版变化（重点 / 主要变化 / 影响面）", "", "### 主公重点", "", mp_text, "", "### 主要变化（前 8 条）", ""]
-    sec = re.search(r"## 这版改了什么[^\n]*\n(.*?)(?=\n## |\Z)", notes_text, re.S)
-    digs = [x.strip("- ").strip() for x in (sec.group(1).splitlines() if sec else []) if x.strip().startswith("- ")][:8]
-    for d in digs:
-        md.append(f"- {d[:240]}")
-    md += ["", "### 对我们系统的影响", ""]
+def smoke_result(d):
+    p = os.path.join(d, "smoke.log")
+    ok = fail = 0
+    first_fail = ""
     try:
-        for x in UC.impacts(notes_text):
-            md.append(f"- {x}")
-    except Exception:
-        md.append("- 未采集")
-    md += ["", "## 五、系统评分", "",
-           f"- 健康分 H：{hscore}/100（稳定 {stable}/40 + 数据 {data}/30 + 升级完整性 {up}/30）",
-           f"- 版本影响分 V：本次 {vscore:+d}（历史累计 {total - hscore:+d}；重点命中 {len(mp)} 项，回归词 {reg} 处）",
-           f"- 系统总分：{total}（上线基准 100，较基准 {baseline_delta:+d}；较上次 {delta:+d}）", "",
-           "## 六、系统总账（至今）", "",
-           ]
-    for r in read_scores()[-12:]:
-        old = r.get("from") or r.get("frm") or "?"
-        md.append(f"- {r.get('ts','')}｜{old} → {r.get('to','?')}｜{r.get('result','?')}｜"
-                  f"H {r.get('health_score','')}｜本次 {r.get('version_impact',''):+d}｜"
-                  f"总分 {r.get('total','')}（较基准 {r.get('delta_baseline',''):+d}）")
-    md += ["", "完整总账见 docs/系统升级总账.md", "",
-           "## 七、待观察（24 小时）", "",
-           "- 今晚 01:00 全量备份是否正常出包",
-           "- 网关 RSS 是否仍单向增长",
-           "- 事件循环卡顿 / 新会话挂起是否减少",
-           "- cron 是否再出 inference-account 类失败", "",
-           f"## 八、原始材料", "",
-           f"- 升级日志：{LOG}（第 {start or '?'} 段起）",
-           f"- 变更简报：{notes_path}",
-           f"- 兼容自检：{post or '无'}",
-           f"- 升级台账：state/upgrade/upgrades.jsonl｜评分历史：state/upgrade/score-history.jsonl", ""]
-    open(path, "w", encoding="utf-8").write("\n".join(md))
-
-    rec = {"ts": ts, "from": frm, "to": to, "result": result, "health_score": hscore,
-           "version_impact": vscore, "total": total, "delta_baseline": baseline_delta,
-           "delta_last": delta, "report": path, "attempts": "1 次",
-           "duration": duration_text(start, end), "changes": (mp[0] if mp else ""),
-           "note": f"agents={agents} cron={cron} plugins={plugins}"}
-    if append_score:
-        os.makedirs(os.path.dirname(SCORE_HIST), exist_ok=True)
-        with open(SCORE_HIST, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    write_total_doc(rec, rec, known_history())
-
-    summary = f"""📋 升级报告 {frm} → {to}
-结果：{result}｜{start or '未采集'} → {end or '未采集'}（{duration_text(start, end)}）
-准备：磁盘 {disk or '未采集'}G｜预检通过｜四库快照｜备份完整性 {integ}
-检查：health={health}｜agents={agents}｜cron={cron}｜插件={plugins or '未采集'}｜兼容自检 {'PASS' if 'PASS' in post_text else '未采集'}
-【重点】
-{mp_text}
-评分：健康 {hscore}/100｜本次影响 {vscore:+d}｜总分 {total}｜较基准 {baseline_delta:+d}｜较上次 {delta:+d}
-报告：{path}
-总账：docs/系统升级总账.md"""
-    sp = os.path.join(REPORTS, f"upgrade-report-{to}.summary.txt")
-    open(sp, "w", encoding="utf-8").write(summary)
-    print(f"报告已写 {path}")
-    print(f"摘要已写 {sp}")
-    print(summary)
-    return 0
-
-
-def check():
-    total_report = os.path.join(WS, "docs/系统升级总报告-20260920-20261207.md")
-    if not os.path.exists(total_report):
-        print(f"红：历史总报告不存在：{total_report}")
-        return 1
-    rows = read_scores()
-    if not rows:
-        print("红：无评分历史 state/upgrade/score-history.jsonl")
-        return 1
-    last = rows[-1]
-    rp = last.get("report", "")
-    if not os.path.exists(rp):
-        print(f"红：最新评分记录指向的报告不存在：{rp}")
-        return 1
-    body = open(rp, encoding="utf-8", errors="ignore").read()
-    if "这版变化" not in body:
-        print(f"红：报告缺少「这版变化」段（主公 2026-12-08 令）：{rp}")
-        return 1
-    sp = os.path.join(REPORTS, f"upgrade-report-{last.get('to')}.summary.txt")
-    if not os.path.exists(sp) or "【重点】" not in open(sp, encoding="utf-8", errors="ignore").read():
-        print(f"红：飞书摘要缺失或没有【重点】变化说明：{sp}")
-        return 1
-    print(f"绿：最新升级报告含变化段与飞书摘要（{last.get('to')}，总分 {last.get('total')}）")
-    return 0
+        txt = open(p, encoding="utf-8", errors="ignore").read()
+    except FileNotFoundError:
+        return None, 0, 0, "no-smoke-log"
+    ok = len(re.findall(r"^SMOKE_OK", txt, re.M))
+    fails = re.findall(r"^SMOKE_FAIL.*", txt, re.M)
+    fail = len(fails)
+    if fails:
+        first_fail = fails[0][:160]
+    return (ok > 0 and fail == 0), ok, fail, first_fail
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--from", dest="frm")
-    ap.add_argument("--to")
-    ap.add_argument("--check", action="store_true")
-    ap.add_argument("--no-score", action="store_true")
+    ap.add_argument("--date", default=time.strftime("%Y-%m-%d"))
+    ap.add_argument("--push", action="store_true")
+    ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
-    if a.check:
-        return check()
-    if not a.frm or not a.to:
-        print("用法：--from <旧版本> --to <新版本>")
-        return 2
-    return generate(a.frm, a.to, append_score=not a.no_score)
+    day = a.date
+    recs = [r for r in applied_records() if str(r.get("at", "")).startswith(day)]
+    rec_by = {}
+    for r in recs:
+        key = (r.get("venv"), r.get("batch"))
+        rec_by[key] = r
+
+    items = []
+    for d in batch_dirs(day):
+        venv = os.path.basename(d)
+        before = read_freeze(os.path.join(d, "freeze-before.txt"))
+        after = read_freeze(os.path.join(d, "freeze-after.txt"))
+        if not after or not os.path.exists(os.path.join(d, "smoke.log")):
+            continue  # 进行中的批次（还没 freeze-after / 没冒烟）不计入报告
+        changed, added, removed = [], [], []
+        for k, v in after.items():
+            if k not in before:
+                added.append("%s==%s" % (k, v))
+            elif before[k] != v:
+                changed.append("%s %s→%s" % (k, before[k], v))
+        for k in before:
+            if k not in after:
+                removed.append("%s(移除 %s)" % (k, before[k]))
+        ok, nok, nfail, ffail = smoke_result(d)
+        batch = ""
+        rec = None
+        for (rv, rb), r in rec_by.items():
+            if rv == venv and str(r.get("dir", "")).endswith(d):
+                rec, batch = r, rb
+        if rec is None:
+            for (rv, rb), r in rec_by.items():
+                if rv == venv:
+                    rec, batch = r, rb
+        verdict = "合格" if (ok and (rec or {}).get("result") == "ok") else ("不合格/已回滚" if nfail else "待核")
+        items.append({"venv": venv, "batch": batch or os.path.basename(os.path.dirname(d)),
+                      "dir": d, "verdict": verdict, "smoke_ok": nok, "smoke_fail": nfail,
+                      "smoke_first_fail": ffail, "changed": changed, "added": added, "removed": removed,
+                      "result": (rec or {}).get("result", "?")})
+
+    cstat = {}
+    try:
+        cstat = json.load(open(CSTAT, encoding="utf-8"))
+    except Exception:
+        pass
+    npm = ((cstat.get("applied") or {}).get("npm") or [])
+    yt = (cstat.get("applied") or {}).get("ytdlp")
+    apt = cstat.get("apt") or {}
+
+    total = len(items)
+    good = sum(1 for i in items if i["verdict"] == "合格")
+    bad = total - good
+
+    L = []
+    L.append("# 升级报告 · %s" % day)
+    L.append("")
+    L.append("**结论：%s**（批次 %d 个，合格 %d，不合格 %d；npm 包升级 %d 个，yt-dlp %s）"
+             % ("全部合格" if bad == 0 and total > 0 else ("存在不合格，已按快照回滚" if bad else "本日无批次升级"),
+                total, good, bad, len(npm), ("已更新" if (yt or {}).get("ok") else "无变化")))
+    L.append("")
+    if items:
+        L.append("## 一、依赖批次（逐个执行，每个都有独立快照）")
+        for i in items:
+            L.append("")
+            L.append("### %s / %s —— %s" % (i["venv"], i["batch"], i["verdict"]))
+            L.append("- 冒烟：通过 %d 项，失败 %d 项%s" % (i["smoke_ok"], i["smoke_fail"], ("；首个失败：" + i["smoke_first_fail"]) if i["smoke_first_fail"] else ""))
+            L.append("- 回滚点：%s（venv.hl 硬链接快照 + freeze 前后对照）" % os.path.relpath(i["dir"], W))
+            if i["changed"]:
+                L.append("- 版本变化：" + "；".join(i["changed"][:12]))
+            if i["added"]:
+                L.append("- 新增：" + "；".join(i["added"][:8]))
+            if i["removed"]:
+                L.append("- 移除：" + "；".join(i["removed"][:8]))
+            if not (i["changed"] or i["added"] or i["removed"]):
+                L.append("- 版本变化：无（同版本重装/校验）")
+    if npm or yt:
+        L.append("")
+        L.append("## 二、全局工具（npm / yt-dlp）")
+        for x in npm:
+            L.append("- %s %s → %s %s%s" % (x.get("name"), x.get("from"), x.get("to"),
+                                            "✅" if x.get("ok") else "❌",
+                                            ("（冒烟：" + (x.get("smoke") or "无输出") + "）") if x.get("smoke") else ""))
+        if yt:
+            L.append("- yt-dlp：%s（备份 %s）" % ("升级成功 → " + str(yt.get("current")) if yt.get("ok") else "失败已回滚", yt.get("backup", "")))
+    L.append("")
+    L.append("## 三、未做/待批")
+    sec = apt.get("security") or []
+    L.append("- apt：可升级 %s 项，其中安全 %d 项%s" % (apt.get("upgradable", "未采集"), len(sec), ("（需 sudo 口令：" + ", ".join(sec[:6]) + "…）") if sec else ""))
+    L.append("- openclaw 本体：走每天 08:00 窗口（正式版 + 备份完整性 + 体检 FAIL 0，失败自动回滚）")
+    L.append("- ollama：成对升级，需先验 rocm 配套包，不自动")
+    pend = []
+    try:
+        for line in open(os.path.join(W, "state/work/pkgup/plan-latest.md"), encoding="utf-8", errors="ignore"):
+            if line.startswith("- [待批]"):
+                pend.append(line.strip().replace("- [待批] ", ""))
+    except FileNotFoundError:
+        pass
+    if pend:
+        done_keys = set((i["venv"], (i["batch"] or "")) for i in items)
+        pend = [p for p in pend if (p.split(" / ")[0], p.split(" / ")[1].split("（")[0]) not in done_keys]
+    if pend:
+        L.append("- 依赖批次待做 %d 个：%s" % (len(pend), "；".join(pend[:8])))
+    L.append("")
+    L.append("## 四、回滚方式")
+    L.append("- 任一依赖批次：把对应快照目录的 venv.hl 拷回，或按 freeze-before.txt 逐条 pip install 回旧版本；命令见 tools/pkg-upgrade-apply.sh 头部。")
+    L.append("- npm：按 state/work/npm-global-versions.json 快照逐条回装。")
+    L.append("- yt-dlp：备份二进制在 state/backup/_bin/。")
+    md = "\n".join(L) + "\n"
+
+    out = os.path.join(W, "docs", "升级报告-%s.md" % day)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "w", encoding="utf-8").write(md)
+    open(os.path.join(W, "state/work/upgrade-report-latest.md"), "w", encoding="utf-8").write(md)
+    with open(LEDGER, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.strftime("%F %T"), "date": day, "batches": total,
+                            "ok": good, "bad": bad, "file": out}, ensure_ascii=False) + "\n")
+
+    if a.push:
+        short = "【升级报告 %s】批次 %d（合格 %d）｜npm %d｜yt-dlp %s\n%s" % (
+            day, total, good, len(npm), "更新" if (yt or {}).get("ok") else "无变化", out)
+        subprocess.run(["bash", os.path.join(W, "tools/notify.sh"), short], env=ENV, timeout=90)
+
+    print(md if not a.json else json.dumps({"file": out, "batches": items, "npm": npm}, ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
+
