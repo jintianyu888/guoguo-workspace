@@ -177,6 +177,6 @@ if l2:
     body = "【主动巡检】%d 项新发现\n" % len(l2) + "\n".join("- [%s] %s｜%s" % (f["level"], f["title"], f["detail"][:120]) for f in l2[:8])
     with open("/tmp/proactive-msg.txt", "w") as f:
         f.write(body)
-    run("cd %s && bash tools/agent-msg.sh send main \"$(cat /tmp/proactive-msg.txt)\"" % WS, 60)
+    run("cd %s && bash tools/agent-msg.sh send main --no-wake \"$(cat /tmp/proactive-msg.txt)\"" % WS, 60)
 
 print(json.dumps({"healed": len(healed), "fresh": len(fresh), "l2": len(l2)}, ensure_ascii=False))
