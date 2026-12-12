@@ -852,6 +852,13 @@ footer b{color:#93b4cf;font-weight:600}
 #toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:rgba(12,24,38,.96);border:1px solid rgba(110,180,240,.35);color:#dcefff;padding:11px 18px;border-radius:12px;font-size:13.5px;box-shadow:0 14px 40px rgba(0,0,0,.45);transition:.25s;z-index:99;max-width:80vw}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 @media(max-width:640px){.grid{grid-template-columns:1fr}.wrap{padding:18px 14px 44px}h1{font-size:21px}.row{grid-template-columns:24px 1fr 74px 64px}.meta.mtime{display:none}.hero{flex-wrap:wrap}}
+#ewrap{position:fixed;inset:0;background:#0b0d10;display:none;z-index:99}
+#ewrap.on{display:flex;flex-direction:column}
+#ewrap .ebar{height:44px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#12151a;border-bottom:1px solid #232a33;color:#cfd6de;font:14px system-ui}
+#ewrap .ebar b{font-weight:600}
+#ewrap .ebar span{color:#6d7681;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
+#ewrap .ebar button{margin-left:auto;background:#1b2027;border:1px solid #2a323c;color:#cfd6de;border-radius:8px;padding:6px 14px;cursor:pointer}
+#ewrap iframe{flex:1;border:0;width:100%;background:#0b0d10}
 </style>
 </head>
 <body>
@@ -964,8 +971,22 @@ function renderApps(){
   var todo=APPS.filter(function(a){return a.id!=='guopan' && a.kind!=='link' && a.state!=='installed'});
   if(LOCAL&&todo.length&&!AUTO){setTimeout(function(){autoUpdate(todo)},HELPER?1500:0)}
 }
+function openEmbed(a){
+  var w=document.getElementById('ewrap');
+  if(!w){
+    w=document.createElement('div'); w.id='ewrap';
+    w.innerHTML='<div class="ebar"><b>'+esc(a.name)+'</b><span></span><button type="button">关闭</button></div><iframe allow="fullscreen"></iframe>';
+    document.body.appendChild(w);
+    w.querySelector('button').onclick=closeEmbed;
+  }
+  w.querySelector('.ebar span').textContent=a.webUrl||'';
+  w.querySelector('iframe').src=a.webUrl;
+  w.classList.add('on');
+  return w;
+}
+function closeEmbed(){var w=document.getElementById('ewrap');if(!w)return;w.classList.remove('on');var f=w.querySelector('iframe');if(f)f.src='about:blank';}
 function runApp(a,card){
-  if(a.webUrl){window.open(a.webUrl,'_blank','noopener');toast('已打开 '+a.name);return;}
+  if(a.webUrl){openEmbed(a);toast('已打开 '+a.name);return;}
   if(a.kind==='link'){
     window.open(a.url,'_blank','noopener');
     toast('已打开 '+a.name);
