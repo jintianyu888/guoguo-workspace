@@ -34,6 +34,11 @@ if [ "$_G_ACTION" = "dedup" ]; then
   printf '%s\t[dedup:%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
   exit 0
 fi
+if [ "$_G_ACTION" = "quota" ]; then
+  mkdir -p /home/j/.openclaw/workspace/state/alerts
+  printf '%s\t[quota:%s/%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$_G_LEVEL" "$(printf '%s' "$*" | head -c 120)" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+  exit 0
+fi
 if [ "$_G_ACTION" = "mute" ]; then
   _G_NOTICE="$(printf '%s\n' "$_G_OUT" | sed -n 's/^NOTICE=//p')"
   mkdir -p /home/j/.openclaw/workspace/state/alerts

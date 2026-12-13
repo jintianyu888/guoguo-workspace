@@ -115,6 +115,23 @@ def main():
         for dd,i in stale[:6]:
             L.append('　· #%s %.0f 天｜%s'%(i.get('no'),dd,str(i.get('title'))[:40]))
 
+    # 九、通知闸门（2026-12-13 加：把 quota 静默丢弃量机器化暴露）
+    try:
+        import collections
+        burst=os.path.join(WS,'state/notify/bursts.jsonl')
+        qt=collections.Counter()
+        if os.path.exists(burst):
+            for line in open(burst,encoding='utf-8'):
+                try: r=json.loads(line)
+                except Exception: continue
+                if str(r.get('at','')).startswith(today) and r.get('reason')=='quota':
+                    qt[r.get('agent','?')]+=1
+        if qt:
+            L.append('')
+            L.append('【九、通知闸门】今日超出日配额被静默丢弃 %d 条：%s'%(sum(qt.values()),' '.join('%s %d'%kv for kv in qt.items())))
+    except Exception:
+        pass
+
     L.append('')
     L.append('—— 回我「调整 #编号」我就改方向；回「1-3 批」按待批台执行')
     print('\n'.join(L))

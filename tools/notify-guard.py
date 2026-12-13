@@ -10,13 +10,13 @@
   dedup   同 agent 同指纹 6 小时内重复 → 丢弃
   mute    同 agent 10 分钟内 ≥3 条，或 30 分钟内 ≥6 条 → 静音该 agent 60 分钟，
           只回一条"静音通告"给主公，并把刷屏证据推给 main（果果）去处理根因
-  quota   同 agent 当日 >20 条 → 当日降级为只记录
+  quota   同 agent 当日 >20 条 → 静默丢弃并记录（不静音、不唤醒）；alert 级别不受限
 
 输出：第一行 ACTION，其余为给调用方的说明；退出码 0 一律放行或静音都已处理。
 """
 import argparse, hashlib, json, os, re, sys, time
 
-BASE = os.path.expanduser("~/.openclaw/workspace/state/notify")
+BASE = os.environ.get("NOTIFY_GUARD_DIR") or os.path.expanduser("~/.openclaw/workspace/state/notify")
 STATE = os.path.join(BASE, "guard.json")
 BURSTS = os.path.join(BASE, "bursts.jsonl")
 
@@ -68,7 +68,7 @@ def main():
         ag["day"] = today
         ag["day_count"] = 0
 
-    if ag.get("muted_until", 0) > now:
+    if ag.get("muted_until", 0) > now and a.level != "alert":
         ag["suppressed"] = ag.get("suppressed", 0) + 1
         save(d)
         print("mute")
@@ -97,8 +97,26 @@ def main():
         mute = "10 分钟内 %d 条" % (len(short) + 1)
     elif len(mid) + 1 >= BURST_MID_N:
         mute = "30 分钟内 %d 条" % (len(mid) + 1)
-    elif ag["day_count"] > DAILY_CAP:
-        mute = "当日第 %d 条，超过上限 %d" % (ag["day_count"], DAILY_CAP)
+
+    # 2026-12-13 修：日配额超额不再算刷屏（不再静音、不再唤醒 main），
+    # 只降级为「静默丢弃 + 记录」，alert 级别永远放行。
+    if mute is None and ag["day_count"] > DAILY_CAP and a.level != "alert":
+        ag["suppressed"] = ag.get("suppressed", 0) + 1
+        log_burst({"at": time.strftime("%FT%T"), "agent": a.agent, "reason": "quota",
+                   "level": a.level, "day_count": ag["day_count"], "sample": a.text[:200]})
+        save(d)
+        print("quota")
+        print("当日第 %d 条超过上限 %d，静默丢弃（不静音、不唤醒）" % (ag["day_count"], DAILY_CAP))
+        return 0
+
+    if mute and a.level == "alert":
+        # 告警永不静音：只记录，照常投递
+        log_burst({"at": time.strftime("%FT%T"), "agent": a.agent, "reason": "alert-" + mute,
+                   "day_count": ag["day_count"], "sample": a.text[:200]})
+        save(d)
+        print("allow")
+        print("alert 级不受静音限制，已记录")
+        return 0
 
     if mute:
         ag["muted_until"] = now + MUTE_SECONDS
