@@ -31,8 +31,22 @@ tot = sum(r[1] for r in rows) or 1
 if rows and rows[0][1] / tot > 0.75:
     alerts.append(f"· 分配集中度：{rows[0][0]} 占 {round(100*rows[0][1]/tot)}%（{rows[0][1]}/{tot}）")
 if alerts:
-    subprocess.run(["bash", "/home/j/.openclaw/workspace/tools/notify.sh",
-                    "【模型账本】需处理\n" + "\n".join(alerts)], timeout=30)
-print("alerts:", len(alerts))
+    import hashlib, time
+    sig = hashlib.sha1("|".join(sorted(alerts)).encode()).hexdigest()
+    st = "/home/j/.openclaw/workspace/state/model-econ/ledger-alerts.json"
+    prev = {}
+    try: prev = json.load(open(st))
+    except Exception: prev = {}
+    same = prev.get("sig") == sig
+    last = float(prev.get("last_sent") or 0)
+    if (not same) or (time.time() - last > 86400):
+        subprocess.run(["bash", "/home/j/.openclaw/workspace/tools/notify.sh",
+                        "【模型账本】需处理\n" + "\n".join(alerts)], timeout=30)
+        json.dump({"sig": sig, "last_sent": time.time()}, open(st, "w"))
+        print("alerts:", len(alerts), "sent")
+    else:
+        print("alerts:", len(alerts), "deduped(24h内同内容不重推)")
+else:
+    print("alerts:", 0)
 PY
 

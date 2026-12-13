@@ -51,13 +51,21 @@ names=[]
 for x in jobs:
     n=x.get("name") or ""
     st=(x.get("state") or {})
-    if any(w in n for w in ["备份","归档","镜像"]) and int(st.get("consecutiveErrors") or 0)>=2:
+    if any(w in n for w in ["备份","归档","镜像"]) and int(st.get("consecutiveErrors") or 0)>=2 and "RESTART_ABORT" not in (st.get("lastDiagnosticSummary") or ""):
         names.append(n+"("+str(st.get("consecutiveErrors"))+"次)")
 print(", ".join(names))
 PYEOF
   )
   rm -f "$tmp"
-  [ -n "$bad" ] && { alert "备份任务连续报错：$bad" "openclaw cron list 显示备份类任务连续失败，检查日志"; fail=1; } || say "备份类 cron 无连续报错"
+  AS="$W/state/work/backup-watchdog-alert.txt"
+  TODAY=$(date +%F)
+  LAST=$(cat "$AS" 2>/dev/null || true)
+  if [ -n "$bad" ]; then
+    if [ "$LAST" = "$TODAY|$bad" ]; then say "备份类 cron 仍连续报错（今日已报，不重复推）：$bad"; else
+      alert "备份任务连续报错：$bad" "openclaw cron list 显示备份类任务连续失败，检查日志"; fail=1
+      printf "%s" "$TODAY|$bad" > "$AS"
+    fi
+  else say "备份类 cron 无连续报错"; fi
 fi
 
 
