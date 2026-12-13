@@ -106,7 +106,6 @@ def main():
     extra = [p for p in pp if not any(p.startswith('0.0.0.0:%s -> ' % port) for port in PORTS)]
     if extra:
         problems.append('出现计划外 portproxy：' + '；'.join(extra))
-    json.dump(cur, open(STATE, 'w'), ensure_ascii=False, indent=1)
     cur['problems'] = problems
     if problems and problems != prev.get('problems'):
         subprocess.run(['bash', os.path.join(WS, 'tools', 'notify.sh'), '暴露面变化：' + ' / '.join(problems)], timeout=60)

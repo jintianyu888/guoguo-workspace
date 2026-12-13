@@ -25,6 +25,10 @@ if [ -z "$JSON" ]; then log "nodes list 无输出，跳过本轮"; exit 0; fi
 python3 - "$STATE" "$(date +%s)" "$REMIND" "$JSON" <<'PY' > "$ST/.msgs"
 import json,sys,time
 state_path,now,remind,raw = sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),sys.argv[4]
+import os
+_pk=os.path.join(os.path.dirname(state_path),'parked.json')
+try: PARKED=set(json.load(open(_pk)))
+except Exception: PARKED=set()
 try: data=json.loads(raw)
 except Exception: sys.exit(0)
 nodes=data.get('paired') or data.get('nodes') or []
@@ -53,10 +57,10 @@ for n in nodes:
         lastalert=int(p.get('last_alert',0))
         first=(was is None)
         # 首次见到且已离线：报一次现状（这是"什么时候掉的"的答案），但 stale 的旧记录不报
-        if first and not stale:
+        if first and not stale and nid not in PARKED:
             print("alert\t【节点离线】%s\n最后一次连接：%s（约 %d 小时前）\n现在连不上，需要时我把拉起命令发你。"%(name,ts(last),(now-last)//3600 if last else 0))
             lastalert=now
-        elif (not first) and (not stale) and (now-lastalert>remind):
+        elif (not first) and (not stale) and nid not in PARKED and (now-lastalert>(86400 if (now-since)>86400 else remind)):
             lastalert=now
             down=now-since
             print("alert\t【节点仍离线】%s\n已离线 %d小时%d分"%(name,down//3600,down%3600//60))
