@@ -953,7 +953,6 @@ function act(a,action){
 function actionLabel(a){
   if(a.webUrl) return '打开';
   if(a.kind==='link') return '打开';
-  if(!LOCAL && a.installUrl) return a.state==='new'?'安装并打开':'打开';
   if(a.state==='new') return LOCAL?'安装':'下载';
   if(a.state==='update') return LOCAL?'自动更新':'下载新版';
   return LOCAL?'打开':'下载';
@@ -1004,11 +1003,10 @@ function runApp(a,card){
     return;
   }
   if(!LOCAL){
-    if(!a.installUrl){ toast('这个应用只能在果盘本机打开'); return; }
-    var u=location.origin+a.installUrl;
-    var link='guopan:open?'+qs({id:a.id,name:a.name||'',url:u,entry:a.entry||''});
-    try{ location.href=link; }catch(e){}
-    toast('正在本机打开 '+a.name+'（首次会问是否允许，点“允许”）');
+    var u=a.installUrl;
+    try{var el=document.createElement('a');el.href=u;el.download=a.package||'';document.body.appendChild(el);el.click();el.remove();}
+    catch(e){location.href=u;}
+    toast('开始下载 '+a.name);
     return;
   }
   if(a.state==='installed'){openApp(a,card);return;}
