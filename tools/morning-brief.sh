@@ -28,22 +28,31 @@ def load(p):
     try: return json.load(open(p,encoding="utf-8"))
     except Exception: return None
 out=[]; sched=[]
-for fn in ("state/schedule-hub.json","schedule-report.json"):
-    d=load(os.path.join(WS,fn))
-    if not d: continue
-    for i in d.get("items",[]):
-        dt=i.get("日期","")
-        if not dt: continue
-        try: dd=datetime.date.fromisoformat(dt)
-        except Exception: continue
-        if today<=dd<=end and i.get("状态","待办") in ("待办","open"):
-            sched.append(i)
+try:
+    import subprocess as _sp
+    _J=json.loads(_sp.run(["python3", os.path.join(WS,"tools/calctl.py"),"list","--json","--since",str(today),"--until",str(end+datetime.timedelta(days=1))],capture_output=True,text=True).stdout or "[]")
+except Exception:
+    _J=[]
+if _J:
+    for _e in _J:
+        sched.append({"日期": _e.get("ts_start","")[:10], "时间": _e.get("ts_start","")[11:16], "事项": _e.get("title",""), "状态": "待办"})
+else:
+    for fn in ("state/schedule-hub.json","schedule-report.json"):
+        d=load(os.path.join(WS,fn))
+        if not d: continue
+        for i in d.get("items",[]):
+            dt=i.get("日期","")
+            if not dt: continue
+            try: dd=datetime.date.fromisoformat(dt)
+            except Exception: continue
+            if today<=dd<=end and i.get("状态","待办") in ("待办","open"):
+                sched.append(i)
 seen=set()
 for i in sorted(sched,key=lambda x:(x.get("日期",""),x.get("时间",""))):
     k=(i.get("日期"),i.get("事项"))
     if k in seen: continue
     seen.add(k)
-    s=((" "+i.get("时间")) if i.get("时间") else "")+i.get("事项","")
+    s=((" "+i.get("时间")+" ") if i.get("时间") else "")+i.get("事项","")
     out.append("- "+i.get("日期","")+" "+s)
 if out:
     print("【日程】")
