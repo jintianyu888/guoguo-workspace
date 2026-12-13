@@ -143,7 +143,10 @@ def main():
     if dry:
         return 0
     r = subprocess.run(['bash', WS + '/tools/notify.sh', msg], capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
+    if r.returncode == 3:
+        # 2026-12-13：投递失败（专码 3）不该阻断归档——摘要内容必须留档，否则次日重复汇总
+        print('⚠ 投递未确认（rc=3），仍归档:', (r.stderr or r.stdout)[:160].replace(chr(10), ' '))
+    elif r.returncode != 0:
         print('发送失败:', (r.stderr or r.stdout)[:200])
         return 1
     arch = WS + '/state/alerts/digest-archive-%s.jsonl' % today.replace('-', '')

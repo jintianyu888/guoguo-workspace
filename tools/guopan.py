@@ -298,6 +298,16 @@ def is_local(h):
             return False
     except Exception:
         pass
+    host = ''
+    try:
+        host = (h.headers.get('Host') or '').rsplit(':', 1)[0].strip('[]').lower()
+    except Exception:
+        host = ''
+    # 2026-12-13：Windows portproxy 把外机来源 IP 全 NAT 成 172.18.240.1，光看来源 IP 会把
+    # B/C 机的浏览器误判成本机，导致「点 B 机上的造物，窗口开在 A 机」。
+    # 本机动作（安装/启动）额外要求 Host 是回环地址。
+    if host and host not in ('127.0.0.1', 'localhost', '::1'):
+        return False
     addr = (h.client_address[0] or '').replace('::ffff:', '')
     if addr in ('127.0.0.1', '::1', 'localhost'):
         return True

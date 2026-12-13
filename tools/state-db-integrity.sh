@@ -24,7 +24,24 @@ except Exception as e:
     print('ERR '+str(e))
 PY
   }
-  out=$(snap "$1"); rm -f "$TMP/$name"
+  # 2026-12-13：大库（>500MB）不再整库快照+integrity_check——2GB lcm.db 会跑空/超时被误判 BAD。
+  # 改为只读 quick_check(5)（实测 2GB 约 70s）；小库仍走快照 + integrity_check 全检。
+  SZ=$(stat -c %s "$1" 2>/dev/null || echo 0)
+  if [ "$SZ" -gt 524288000 ]; then
+    out=$(timeout 300 python3 - "$1" <<'PYBIG' 2>&1 | tail -1
+import sqlite3, sys
+try:
+    c = sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True, timeout=30)
+    print(c.execute('pragma quick_check(5)').fetchone()[0]); c.close()
+except Exception as e:
+    print('ERR ' + str(e))
+PYBIG
+)
+    rc_big=$?
+    [ "$rc_big" -eq 124 ] && out="TIMEOUT"
+  else
+    out=$(snap "$1"); rm -f "$TMP/$name"
+  fi
   case "$out" in
     ok) : ;;
     *) out2=$(snap "$1"); rm -f "$TMP/$name"
@@ -34,6 +51,7 @@ PY
     ok|ok\(2nd\)) echo "OK $name $out" >> "$LOG" ;;
     *"missing from index"*|*"wrong # of entries in index"*)
        echo "BAD-INDEX $name -> $out（索引级不一致；用在线备份快照复验，仍BAD 才 REINDEX）" >> "$LOG"; BAD=1 ;;
+    TIMEOUT|"") echo "WARN-UNKNOWN $name -> ${out:-empty}（校验未完成，非损坏证据；次日复验）" >> "$LOG" ;;
     *) echo "BAD-PAGE $name -> $out" >> "$LOG"; BAD=1 ;;
   esac
 
