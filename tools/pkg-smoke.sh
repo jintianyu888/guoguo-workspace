@@ -28,6 +28,8 @@ chk() {
 
 if [ "$V" = "asr" ]; then
   chk "import" "import av, ctranslate2, faster_whisper, yt_dlp, huggingface_hub, zstandard, pypdfium2; print('ok')"
+  # 2026-12-13：av 大版本会改 av.open() 参数，仅 import 查不出来；这里真解码一段
+  chk "fw-decode" "import subprocess,tempfile,os; p=tempfile.mktemp(suffix='.wav'); subprocess.run(['ffmpeg','-y','-v','error','-f','lavfi','-i','sine=frequency=440:duration=1','-ar','16000','-ac','1',p],check=True); from faster_whisper.audio import decode_audio; a=decode_audio(p); print('samples',len(a)); os.remove(p)"
   chk "av-codec" "import av; print(len(av.codecs_available))"
   chk "ct2-cpu" "import ctranslate2; print(','.join(sorted(ctranslate2.get_supported_compute_types('cpu'))))"
   chk "ytdlp" "import yt_dlp; print(yt_dlp.version.__version__)"
