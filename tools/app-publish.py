@@ -182,6 +182,10 @@ def check():
     if not apps:
         problems.append('catalog empty')
     for a in apps:
+        if a.get('kind') == 'link':
+            if not (a.get('url') or a.get('webUrl')):
+                problems.append('%s: link without url' % a.get('id'))
+            continue
         pkg = os.path.join(APP_ROOT, a.get('package', ''))
         if not os.path.isfile(pkg):
             problems.append('%s: package missing %s' % (a.get('id'), a.get('package')))

@@ -10,6 +10,7 @@ import argparse, http.server, os, secrets, pathlib, urllib.parse, threading
 ap = argparse.ArgumentParser()
 ap.add_argument("--name", required=True)
 ap.add_argument("--port", type=int, default=18891)
+ap.add_argument("--min-len", type=int, default=20)
 a = ap.parse_args()
 TOKEN = secrets.token_urlsafe(12)
 OUT = pathlib.Path("/home/j/.openclaw/.pending-key-" + a.name)
@@ -37,7 +38,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._s(403, "token 无效")
         n = int(self.headers.get("Content-Length", "0"))
         k = urllib.parse.parse_qs(self.rfile.read(n).decode()).get("k", [""])[0].strip()
-        if len(k) < 20:
+        if len(k) < a.min_len:
             return self._s(400, "key 太短")
         OUT.write_text(k + "\n"); os.chmod(OUT, 0o600)
         print("SAVED", a.name, len(k), flush=True)

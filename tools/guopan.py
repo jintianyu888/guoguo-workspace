@@ -963,7 +963,7 @@ function renderApps(){
     card.innerHTML='<div class="top"><div class="iconbox"><img src="/icons/'+encodeURIComponent(a.icon||'')+(a.iconV?('?v='+a.iconV):'')+'" onerror="this.style.opacity=0"></div>'+
       '<div><div class="nm">'+esc(a.name)+(a.version?'<span class="ver">v'+esc(a.version)+'</span>':'')+'</div></div></div>'+
       '<div class="bottom"><span class="chip '+c[1]+'">'+esc(c[0])+'</span><span class="go">'+esc(actionLabel(a))+'<span class="arr">›</span></span>'+((LOCAL||a.kind==='link')?'':'<a class="dl" href="'+a.installUrl+'" download>下载</a>')+'</div>';
-    card.onclick=function(){ if(a.id==='jikuang'){ location.href='jikuang:open'; setTimeout(renderApps,2500); return; } runApp(a,card); };
+    card.onclick=function(){ runApp(a,card); };
     g.appendChild(card);
   });
   var n=APPS.length,installed=APPS.filter(function(a){return a.kind!=='link'&&a.state!=='new'}).length;
