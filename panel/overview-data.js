@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-13 18:50:43",
+ "generated_at": "2026-12-13 19:50:44",
  "domains": {
   "服务": {
    "level": "ok",
@@ -17,16 +17,16 @@ window.__GV={
    "headline": "逾期 0",
    "details": [
     "未完成 1（等你 0）· 逾期 0",
-    "定时任务 24h 338 跑 7 败 = 97.9%"
+    "定时任务 24h 339 跑 7 败 = 97.9%"
    ],
    "source": "tasks.db+cron_run_receipts",
    "name": "任务"
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥126.42",
+   "headline": "deepseek ¥125.37",
    "details": [
-    "deepseek 可用 126.42",
+    "deepseek 可用 125.37",
     "快照 0.0 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
@@ -38,11 +38,11 @@ window.__GV={
    "level": "ok",
    "headline": "最紧 E 87%",
    "details": [
-    "根盘 用 43%（余 578317648 KB）",
-    "D 用 71%（余 193418928 KB）",
+    "根盘 用 43%（余 578308228 KB）",
+    "D 用 71%（余 193408832 KB）",
     "E 用 87%（余 511857096 KB）",
     "H 用 85%（余 616255984 KB）",
-    "NAS 用 52%（余 2739378740 KB）",
+    "NAS 用 52%（余 2739378772 KB）",
     "最新归档 2026-12-13T01-02-32.379+08（0.7 天前）"
    ],
    "source": "df+归档 mtime",
@@ -53,9 +53,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 7.5 小时前",
+    "NVR 日扫 日志 8.5 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 6.5 小时前",
+    "新闻 日志 0.5 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
