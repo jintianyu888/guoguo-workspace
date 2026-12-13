@@ -187,7 +187,7 @@ cfgroll-apply)
   ;;
 clean-dry)
   say "磁盘清理预演（DRY）..."
-  DRY=1 bash tools/disk-cleanup-all.sh 2>&1 | tail -20
+  FAST=1 DRY=1 bash tools/disk-cleanup-all.sh 2>&1 | tail -20
   audit "clean-dry"
   ;;
 quota)

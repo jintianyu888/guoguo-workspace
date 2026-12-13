@@ -10,6 +10,8 @@
 set -uo pipefail
 W=/home/j/.openclaw/workspace
 DRY=${DRY:-1}
+if [ "${DRY}" = "0" ] && [ "${FAST:-0}" = "1" ]; then echo "拒绝：FAST=1 只允许预演，真删必须 FAST=0"; exit 2; fi
+FAST=${FAST:-0}          # 1=预演快扫：每目标最多 200 条、不统计体积（真删必须 FAST=0）
 CONF=${CONF:-$W/state/work/cleanup-targets.conf}
 REPORT=$W/state/work/disk-cleanup-report.txt
 LEDGER=$W/state/trash-ledger.jsonl
@@ -20,7 +22,7 @@ STATUS=$W/state/work/to-delete-$STAMP.status
 : > "$REPORT"; : > "$MANIFEST"; : > "$STATUS"
 say(){ echo "$@" | tee -a "$REPORT"; }
 human(){ numfmt --to=iec --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0}B"; }
-bytes_of(){ du -sb "$1" 2>/dev/null | cut -f1; }
+bytes_of(){ [ "$FAST" = "1" ] && { echo 0; return; }; du -sb "$1" 2>/dev/null | cut -f1; }
 used_pct(){ df -h "/mnt/$1" 2>/dev/null | awk 'NR==2{print $5}'; }
 
 exec 9>"$LOCK"
@@ -31,20 +33,22 @@ COUNT=0; TOTAL=0; SKIP=0; REJECT=0; DELETED=0
 say "== 磁盘统一清理 v3 $(date '+%F %T')  DRY=$DRY =="
 for d in d e h x; do say "   盘 $d: 已用 $(used_pct $d)"; done
 say "   清单：$MANIFEST"
+[ "$FAST" = "1" ] && say "   FAST=1 预演：每个目标按目录序取前 200 条，不统计体积（真删必须 FAST=0）"
 
 # ---------- 采集：白名单内的候选 ----------
 collect(){ # $1=root  $2=分钟  $3=类型(trash|residue)
   local rp pmin kind; rp=$(realpath -m "$1" 2>/dev/null) || return 0
   pmin="$2"; kind="$3"
   [ -d "$rp" ] || return 0
+  local cap=""; [ "$FAST" = "1" ] && cap="head -200"
   if [ "$kind" = "trash" ]; then
-    find "$rp" -mindepth 1 -maxdepth 1 -mmin +"$pmin" 2>/dev/null | while IFS= read -r it; do
+    find "$rp" -mindepth 1 -maxdepth 1 -mmin +"$pmin" 2>/dev/null | { [ -n "$cap" ] && head -200 || cat; } | while IFS= read -r it; do
       r_it=$(realpath -m "$it" 2>/dev/null) || continue
       case "$r_it" in "$rp"/*) ;; *) echo "REJECT\t0\t$it" >> "$MANIFEST"; continue;; esac
       printf "%s\t%s\t%s\t%s\n" "$kind" "$rp" "$(bytes_of "$r_it")" "$r_it" >> "$MANIFEST"
     done
   else
-    find "$rp" -maxdepth 6 -type f \( -name '*.tmp' -o -name '*.part' -o -name '*.stale' -o -name '*.crdownload' \) -mmin +"$pmin" 2>/dev/null | while IFS= read -r f; do
+    find "$rp" -maxdepth 6 -type f \( -name '*.tmp' -o -name '*.part' -o -name '*.stale' -o -name '*.crdownload' \) -mmin +"$pmin" 2>/dev/null | { [ -n "$cap" ] && head -200 || cat; } | while IFS= read -r f; do
       r_f=$(realpath -m "$f" 2>/dev/null) || continue
       case "$r_f" in "$rp"/*) ;; *) echo "REJECT\t0\t$f" >> "$MANIFEST"; continue;; esac
       if command -v fuser >/dev/null 2>&1 && fuser "$r_f" >/dev/null 2>&1; then echo "SKIP\t0\t$r_f" >> "$MANIFEST"; continue; fi
