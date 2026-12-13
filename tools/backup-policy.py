@@ -5,8 +5,8 @@
 规则（单一真源）:
   1) 每份归档必须在 >=2 块不同物理盘上，且其中至少一份在冷档 (h / nas)。不满足 = 受保护，任何盘上都不许删。
   2) 分层槽位 (按归档日期从新到旧取):
-       H   : 日5 周4 月3   (冷档主历史)
-       NAS : 日3 周2 月1   (冷档镜像)
+       H   : 日2          (冷档快取，只留最近 2 份)
+       NAS : 日15         (冷档主历史，容量大保留 15 份)
        E   : 最新3          (温档)
        X   : 最新2          (热档)
        D   : 最新1          (热档)
@@ -31,8 +31,8 @@ LOCS = [
     ("x",   "/mnt/x/openclaw-backups",                            "hot",  {"daily": 2}),
     ("d",   "/mnt/d/openclaw-backups",                            "hot",  {"daily": 1}),
     ("e",   "/mnt/e/openclaw-backups",                            "warm", {"daily": 3}),
-    ("h",   "/mnt/h/openclaw-backups",                            "cold", {"daily": 5, "weekly": 4, "monthly": 3}),
-    ("nas", "/mnt/nas/archive/jinyu/openclaw-archives",           "cold", {"daily": 2, "weekly": 1, "monthly": 1}),
+    ("h",   "/mnt/h/openclaw-backups",                            "cold", {"daily": 2}),
+    ("nas", "/mnt/nas/archive/jinyu/openclaw-archives",           "cold", {"daily": 15}),
 ]
 COLD = {"h", "nas"}
 PAT = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})")
@@ -118,10 +118,62 @@ def du(p):
         return None
 
 
+# ---- 空间门禁（2026-12-13 事故后加）----
+# SINK 段与 REPAIR 段必须共用同一判据，口径不一致就会出现"一处有护栏、一处没有"。
+REPAIR_MAXPCT = float(os.environ.get("BP_REPAIR_MAXPCT", "80"))
+RESERVE_B = int(float(os.environ.get("BP_REPAIR_RESERVE_G", "150")) * 1e9)
+SIZE_SAFETY = float(os.environ.get("BP_SIZE_SAFETY", "1.15"))
+# 同一物理盘的多条路径按设备号归并，避免 queued 计算分裂
+_DEV = {}
+
+
+def dev_of(path):
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return path
+
+
+class SpaceBook:
+    """记录同一设备上本批已排队字节。df 取不到＝按空间不足处理（不假设无限）。"""
+
+    def __init__(self):
+        self.queued = {}
+
+    def _dev(self, path):
+        d = dev_of(path)
+        if d not in _DEV:
+            _DEV[d] = path
+        return d
+
+    def has_room(self, path, size, maxpct=None, reserve=None):
+        u = du(path)
+        if not u or not u.total:
+            return False, "df 不可用"
+        dev = self._dev(path)
+        q = self.queued.get(dev, 0)
+        need = size * SIZE_SAFETY
+        pct = (u.used + q) / u.total * 100
+        free = u.free - q
+        lim = REPAIR_MAXPCT if maxpct is None else maxpct
+        res = RESERVE_B if reserve is None else reserve
+        if pct >= lim:
+            return False, f"水位 {pct:.0f}% >= {lim:.0f}%"
+        if free < need + res:
+            return False, f"余量 {(free - need) / 1e9:.0f}G < 预留 {res / 1e9:.0f}G"
+        return True, f"水位 {pct:.0f}% 余 {free / 1e9:.0f}G"
+
+    def take(self, path, size):
+        dev = self._dev(path)
+        self.queued[dev] = self.queued.get(dev, 0) + size * SIZE_SAFETY
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--repair", action="store_true")
+    # --dry：只出计划，绝不执行（原脚本 --repair 会真的开始搬，误触即灌盘）
+    ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
     STATE.mkdir(parents=True, exist_ok=True)
     inv = scan()
@@ -130,6 +182,7 @@ def main():
         print("NO_ARCHIVES"); return 1
     g = gfs(names)
     newest = sorted(names, key=dkey, reverse=True)[0]
+    book = SpaceBook()
     plan = {"ts": datetime.now().isoformat(timespec="seconds"), "newest": newest,
             "objects": len(names), "deletes": [], "copies": [], "watermark": [], "protected": []}
 
@@ -184,15 +237,32 @@ def main():
         if e["copies"] == 1 and next(iter(e["solid"])) == "h":
             continue
         only = next(iter(e["solid"])) if e["solid"] else next(iter(e["locs"]))
-        # 只剩隔离区副本的对象要落两块盘，单副本对象落一块冷档即可
-        targets = ("h",) if e["copies"] == 1 else ("h", "e")
-        for tgt in targets:
-            if tgt == only:
+        # 只剩隔离区副本的对象要落两块盘，单副本对象落一块冷档即可。
+        # 2026-12-13：目标盘按"真实余量"排序择优，且一律走同一 80% 水位门禁——
+        # 之前写死先 h 后 e，H 已 92% 还往里灌，才把盘写满。
+        cands = []
+        for loc, path, tier, slots in LOCS:
+            if loc == only or loc in e["locs"]:
                 continue
-            u = du(dict((l[0], l[1]) for l in LOCS)[tgt])
-            if u and u.free > e["size"] * 1.3:
-                plan["copies"].append({"from": e["locs"][only], "to": str(Path(dict((l[0], l[1]) for l in LOCS)[tgt]) / n),
-                                       "loc": tgt, "name": n, "why": "SINK 单副本下沉"})
+            if loc not in ("h", "nas", "e"):
+                continue
+            u = du(path)
+            if u:
+                cands.append((u.free, loc, path))
+        cands.sort(reverse=True)
+        wanted = 2 if e["copies"] != 1 else 1
+        placed = 0
+        for _free, loc, path in cands:
+            if placed >= wanted:
+                break
+            ok, why = book.has_room(path, e["size"], maxpct=REPAIR_MAXPCT, reserve=RESERVE_B)
+            if ok:
+                book.take(path, e["size"])
+                placed += 1
+                plan["copies"].append({"from": e["locs"][only], "to": str(Path(path) / n),
+                                       "loc": loc, "name": n, "why": "SINK 单副本下沉"})
+            else:
+                plan.setdefault("skips", []).append(f"SINK {loc}:{n} {why}")
 
     # 补齐：keep 集合在冷档缺副本
     if a.repair:
@@ -203,6 +273,11 @@ def main():
                 need = loc in ("h", "nas")
                 if not need or loc in e["locs"]:
                     continue
+                ok, why = book.has_room(path, e["size"])
+                if not ok:
+                    plan.setdefault("skips", []).append(f"REPAIR {loc}:{n} {why}")
+                    continue
+                book.take(path, e["size"])
                 plan["copies"].append({"from": src, "to": str(Path(path) / n), "loc": loc, "name": n})
 
     # 输出
@@ -217,9 +292,17 @@ def main():
     for c in plan["copies"]:
         why = c.get("why", "补齐冷档")
         print(f"  COPY -> {c['loc']}: {c['name'][:20]} ({why})")
+    skips = plan.get("skips") or []
+    if skips:
+        print(f"== 空间门禁拦下 {len(skips)} 项（不搬，仅记账）")
+        for s in skips:
+            print(f"  SKIP {s}")
     (STATE / f"plan-{datetime.now():%Y%m%d-%H%M}.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1))
     log(f"PLAN objects={len(names)} del={len(plan['deletes'])} reclaim={rec/1e9:.1f}G apply={a.apply}")
 
+    if a.dry:
+        log("DRY 只出计划，未执行任何搬运/删除")
+        return 0
     if not a.apply and not a.repair:
         return 0
 
@@ -234,7 +317,13 @@ def main():
         qdir = Path(dict((l[0], l[1]) for l in LOCS)[base_loc]) / "_quarantine" / qday
         try:
             qdir.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(src), str(qdir / src.name)); done += 1
+            qdst = qdir / src.name
+            shutil.move(str(src), str(qdst))
+            try:
+                os.utime(qdst, None)
+            except OSError:
+                pass
+            done += 1
             log(f"QUAR {d['loc']}:{src.name} ({d['why']})")
         except Exception as ex:
             log(f"ERR quar {src}: {ex}")

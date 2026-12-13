@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # backup-ledger.py v1.0 — 备份唯一账本（2026-11-15 主公令：每天备份时间/数量必须记账，失败件及时清）
 # 库: state/ledger/backups.db  用法见 --help
-import argparse, os, re, sqlite3, sys, datetime, hashlib, subprocess
+import argparse, os, re, shutil, sqlite3, sys, datetime, hashlib, subprocess
 
 W = "/home/j/.openclaw/workspace"
 DB = os.path.join(W, "state/ledger/backups.db")
@@ -13,6 +13,37 @@ DISKS = {
     "NAS": "/mnt/nas/archive/jinyu/openclaw-archives",
 }
 NAME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})")
+
+# 分层槽位：与 tools/backup-policy.py 的 LOCS 保持一致（单一策略口径）
+SLOTS = {
+    "X":   {"daily": 2},
+    "D":   {"daily": 1},
+    "E":   {"daily": 3},
+    "H":   {"daily": 5, "weekly": 4, "monthly": 3},
+    "NAS": {"daily": 2, "weekly": 1, "monthly": 1},
+}
+
+def _dkey(name):
+    p = parse(name)
+    return datetime.datetime.strptime(p[1], "%Y-%m-%dT%H:%M:%S") if p else None
+
+def _gfs(names):
+    ordered = sorted([n for n in names if _dkey(n)], key=_dkey, reverse=True)
+    daily, weekly, monthly = [], [], []
+    sd, sw, sm = set(), set(), set()
+    for n in ordered:
+        d = _dkey(n)
+        if d.date() not in sd:
+            sd.add(d.date()); daily.append(n)
+        if d.isocalendar()[:2] not in sw:
+            sw.add(d.isocalendar()[:2]); weekly.append(n)
+        if (d.year, d.month) not in sm:
+            sm.add((d.year, d.month)); monthly.append(n)
+    return {"daily": daily, "weekly": weekly, "monthly": monthly}
+
+def _keep(disk, g):
+    s = SLOTS.get(disk, {})
+    return set(g["daily"][:s.get("daily", 0)]) | set(g["weekly"][:s.get("weekly", 0)]) | set(g["monthly"][:s.get("monthly", 0)])
 
 def db():
     os.makedirs(os.path.dirname(DB), exist_ok=True)
@@ -36,27 +67,35 @@ def scan(args):
     c = db()
     now = datetime.datetime.now()
     seen = 0
+    try:
+        c.execute("ALTER TABLE copies ADD COLUMN kind TEXT DEFAULT 'main'")
+    except sqlite3.OperationalError:
+        pass
     for disk, root in DISKS.items():
         if not os.path.isdir(root):
             continue
-        for fn in sorted(os.listdir(root)):
-            path = os.path.join(root, fn)
-            if not os.path.isfile(path):
-                continue
-            st = os.stat(path)
-            mt = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
-            if fn.endswith(".tar.gz.part"):
-                c.execute("INSERT OR REPLACE INTO parts(path,disk,size,mtime) VALUES(?,?,?,?)", (path, disk, st.st_size, mt))
-            elif fn.endswith(".tar.gz"):
-                p = parse(fn)
-                if not p:
+        for dirpath, dirnames, filenames in os.walk(root):
+            rel = os.path.relpath(dirpath, root)
+            quar = rel != "." and any(part.startswith("_") for part in rel.split(os.sep))
+            dlab = disk + ("q" if quar else "")
+            for fn in sorted(filenames):
+                path = os.path.join(dirpath, fn)
+                try:
+                    st = os.stat(path)
+                except OSError:
                     continue
-                day, created = p
-                c.execute("INSERT OR IGNORE INTO archives(name,day,size,created) VALUES(?,?,?,?)", (fn, day, st.st_size, created))
-                c.execute("INSERT OR REPLACE INTO copies(name,disk,path,size,mtime,has_sha) VALUES(?,?,?,?,?,0)", (fn, disk, path, st.st_size, mt))
-                seen += 1
-            elif fn.endswith(".sha256"):
-                continue
+                mt = datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+                if fn.endswith(".tar.gz.part"):
+                    c.execute("INSERT OR REPLACE INTO parts(path,disk,size,mtime) VALUES(?,?,?,?)", (path, dlab, st.st_size, mt))
+                elif fn.endswith(".tar.gz"):
+                    p = parse(fn)
+                    if not p:
+                        continue
+                    day, created = p
+                    c.execute("INSERT OR IGNORE INTO archives(name,day,size,created) VALUES(?,?,?,?)", (fn, day, st.st_size, created))
+                    c.execute("INSERT OR REPLACE INTO copies(name,disk,path,size,mtime,has_sha,kind) VALUES(?,?,?,?,?,0,?)",
+                              (fn, disk, path, st.st_size, mt, "quarantine" if quar else "main"))
+                    seen += 1
     for (pp,) in c.execute("SELECT path FROM parts").fetchall():
         if not os.path.exists(pp):
             c.execute("DELETE FROM parts WHERE path=?", (pp,))
@@ -91,6 +130,29 @@ def report(c=None, days=21):
         print("\n残片 .part：")
         for disk, sz, p, mt in parts:
             print("  %-3s %6.1fG  %s  (%s)" % (disk, sz / (1024 ** 3), os.path.basename(p)[:52], mt))
+
+def disks(args):
+    c = db()
+    names = [r[0] for r in c.execute("SELECT name FROM archives")]
+    g = _gfs(names)
+    print("盘位 份数   占用T   水位    余T   槽位上限        超槽")
+    tn = ts = 0
+    for disk, root in DISKS.items():
+        rows = c.execute("SELECT name,size FROM copies WHERE disk=? AND COALESCE(kind,'main')='main'", (disk,)).fetchall()
+        n = len(rows); sz = sum(r[1] for r in rows)
+        try:
+            u = shutil.disk_usage(root); pct = u.used * 100.0 / u.total; free = u.free / 1e12
+        except OSError:
+            pct, free = -1, -1
+        keep = _keep(disk, g)
+        over = [r for r in rows if r[0] not in keep]
+        q = SLOTS.get(disk, {})
+        qs = "/".join(str(q.get(k, 0)) for k in ("daily", "weekly", "monthly"))
+        print("%-4s %3d  %7.1f  %5.1f%%  %6.1f  %-12s  %d份/%.1fT" % (
+            disk, n, sz / 1e12, pct, free, qs, len(over), sum(r[1] for r in over) / 1e12))
+        tn += n; ts += sz
+    s1 = c.execute("SELECT COUNT(*) FROM (SELECT name FROM copies WHERE COALESCE(kind,'main')='main' GROUP BY name HAVING COUNT(DISTINCT disk)<2)").fetchone()[0]
+    print("-- 合计 %d 份 / %.1fT；单副本 %d 个归档" % (tn, ts / 1e12, s1))
 
 def run_start(args):
     c = db()
@@ -153,6 +215,7 @@ s1 = sub.add_parser("run-start"); s1.add_argument("kind"); s1.set_defaults(fn=ru
 s2 = sub.add_parser("run-end"); s2.add_argument("id", type=int); s2.add_argument("result"); s2.add_argument("produced", type=int); s2.add_argument("--note"); s2.set_defaults(fn=run_end)
 s3 = sub.add_parser("runs"); s3.add_argument("-n", type=int, default=15); s3.set_defaults(fn=runs)
 s5 = sub.add_parser("count"); s5.add_argument("--day"); s5.set_defaults(fn=count)
+dp = sub.add_parser("disks"); dp.set_defaults(fn=disks)
 s4 = sub.add_parser("janitor"); s4.add_argument("--hours", type=float, default=6); s4.add_argument("--apply", action="store_true"); s4.set_defaults(fn=janitor)
 a = p.parse_args()
 a.fn(a)

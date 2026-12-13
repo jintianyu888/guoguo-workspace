@@ -204,7 +204,7 @@
 
 - 四大管家定时任务统一时间表已并入唯一真源 docs/调度总表-真源.md（旧 docs/四大管家时间表-20261104.md 仅存档）—— 时间对齐、13:00 果果统一汇总与验收；改 cron 前先改真源。
 
-<!-- COMMON:BEGIN ver=2b3ce65c -->
+<!-- COMMON:BEGIN ver=0dd84ddf -->
 # 管家通用守则（主公硬性·所有管家共用）
 
 > 单一可信源。改本文件 → 运行 tools/agent-common-sync.sh --apply 自动写入各管家 AGENTS.md 的只读标记块（含版本号）。
@@ -297,10 +297,10 @@
 - **告警必须带可执行结论**：谁、什么事、影响、下一步动作；禁止只报现象。
 
 ## 管家之间的固定联络渠道（2026-10-31 主公令）
-- **统一入口**：`bash /home/j/.openclaw/workspace/tools/agent-msg.sh`（v2 2026-12-11：send 默认自动唤醒对方；status 查回执；health 看全通道；sweep/archive 已挂定时器；架构见 docs/管家沟通渠道架构-20261211.md）
+- **统一入口**：`bash /home/j/.openclaw/workspace/tools/agent-msg.sh`（不依赖网关会话，会话卡死也能用）
 - **主区管家 id = `main`**；其余见 `bash tools/agent-msg.sh whoami`（36 个，含 model / backup / maint / security）
 - **找果果**：`agent-msg.sh send main "<正文>"`；写完在你的 AGENTS.md 或自己台账记一行，别指望对方"应该看到了"
-- **回信**：收件人 inbox 里出现 `<时间>-<发件人>.md`；处理完用 `/home/j/.openclaw/workspace/tools/agent-msg.sh ack <你的id> <文件名>` 归档（**直接执行脚本，别加 bash 前缀**——白名单是按可执行文件放行；没 exec 权限的用文件头 `ACK:` 或 `inbox/.ack/<文件名>.ack`）
+- **回信**：收件人 inbox 里出现 `<时间>-<发件人>.md`；处理完用 `agent-msg.sh ack <你的id> <文件名>` 归档到 `.done/`
 - **收件箱是被动的，没人会替你打开（2026-11-18 事故根因）**：inbox 只是一个落盘目录，写进去不会唤醒你。**每次开工第一件事**跑 `bash /home/j/.openclaw/workspace/tools/agent-msg.sh list <你的id>`，把未读全部处理掉再干别的；对审请求 24h 不回按 timeout 记，直接算你不合格。
 - **发件方必须同时唤醒收件方**：光 `agent-msg.sh send` 不算送达。重要件（对审/卡点/需拍板）必须再用 sessions_send 给该 agentId 发一句「你 inbox 有 X，去处理」，否则会烂在目录里（2026-11-17 模型分配对审 14 小时无人读就是这原因）。
 - **谁能用**：所有管家；这是**唯一**保证可达的渠道。sessions_send / 飞书私聊作为快速通道，允许用但不保证（会话抖动会被 SESSION_WORK_START_CHANGED 挡）
@@ -394,6 +394,12 @@ P3 优化/整理 → 半价窗或空闲做。
 6. 每日自审必须带一条「今天我发现的问题 / 可以更好的地方」，只报完成不给改进项视为没有主动性。
 
 机器稽核：`R68`（`python3 tools/scan-check.py`）——7 天内没有记录即报红（宽限至 2026-12-15）。
+
+## 十、主公日程提醒归口（2026-12-13 主公令 · 硬性）
+- 凡是**主公本人及直系家人**的日程与提醒（复查/就诊、报税/缴费截止、生日、接送、课程节点、出行），一律登记到**日程管家**（agent id `calendar`），由它统一提醒；其他管家**不得再自行推送**这类提醒。
+- 上报格式：`bash tools/agent-msg.sh send calendar "日期|事项|时间|地点|提前量|来源"`；紧急事项先飞书口头提醒，当天补登记。
+- 系统与运维定时任务不在此列，仍按 `docs/调度总表-真源.md` 执行。
+- 日程管家默认提前 7/3/1 天 + 当天提前 1 小时提醒；每日 07:35 早报统一带出「今日日程」段。
 COMMON:END -->
 - **周末清账铁律（2026-11-07 主公令）**：除「等主公动手」与「周期性/计分」两类，所有任务必须周日 23:00 前做完并机器核验；工具 tools/weekend-clear.py，细则 docs/任务账本统一规则-20261107.md
 - **任务账本统一规则（2026-11-07 主公令）**：唯一真源 state/tasks/tasks.db；旧 ledger.db / pending-tasks.md / peak-queue.md 已冻结只读；汇报只有三口径（完成即报、三段简报、异常才响），细则见 docs/任务账本统一规则-20261107.md

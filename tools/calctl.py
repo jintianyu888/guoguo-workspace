@@ -79,6 +79,33 @@ def cmd_move(a):
     c.execute("update events set ts_start=?,ts_end=?,updated=? where id=?", (s, e, now(), a.id)); c.execute("commit")
     print("MOVED #%d -> %s~%s" % (a.id, s, e)); return 0
 
+def cmd_update(a):
+    """改字段（标题/时间/参与人/地点/类型/来源/状态），带冲突检测；2026-12-13 加，仍守唯一写入口"""
+    c = conn()
+    c.isolation_level = None
+    c.execute("begin immediate")
+    row = c.execute("select * from events where id=?", (a.id,)).fetchone()
+    if not row:
+        c.execute("rollback"); print("无此事件 #%d" % a.id); return 1
+    vals = dict(row)
+    for f in ("title", "owner", "agent", "place", "kind", "source_ref", "status"):
+        v = getattr(a, f, None)
+        if v is not None:
+            vals[f] = v
+    s = a.start or vals["ts_start"]; e = a.end or vals["ts_end"]
+    if s >= e:
+        c.execute("rollback"); print("时间不合法：start 必须早于 end"); return 1
+    if (s != row["ts_start"] or e != row["ts_end"]) and vals["status"] == "active":
+        cf = conflicts(c, s, e, vals["owner"], vals["place"], exclude=a.id)
+        if cf and not a.force:
+            c.execute("rollback"); print("冲突：" + json.dumps(cf, ensure_ascii=False)); return 1
+    c.execute("update events set ts_start=?,ts_end=?,title=?,owner=?,agent=?,place=?,kind=?,source_ref=?,status=?,updated=? where id=?",
+              (s, e, vals["title"], vals["owner"], vals["agent"], vals["place"], vals["kind"],
+               vals["source_ref"], vals["status"], now(), a.id))
+    c.execute("commit")
+    print("UPDATED #%d %s %s~%s %s" % (a.id, vals["title"], s, e, ("@" + vals["place"]) if vals["place"] else ""))
+    return 0
+
 def cmd_cancel(a):
     c = conn()
     n = c.execute("update events set status='cancelled',updated=? where id=? and status='active'", (now(), a.id)).rowcount
@@ -97,6 +124,11 @@ def main():
     s.add_argument("--kind", default="event"); s.add_argument("--source-ref", dest="source_ref", default=""); s.add_argument("--force", action="store_true"); s.set_defaults(func=cmd_add)
     s = sub.add_parser("list"); s.add_argument("--since"); s.add_argument("--until"); s.add_argument("--owner"); s.add_argument("--json", action="store_true"); s.set_defaults(func=cmd_list)
     s = sub.add_parser("move"); s.add_argument("id", type=int); s.add_argument("--start"); s.add_argument("--end"); s.add_argument("--force", action="store_true"); s.set_defaults(func=cmd_move)
+    s = sub.add_parser("update"); s.add_argument("id", type=int)
+    s.add_argument("--start"); s.add_argument("--end"); s.add_argument("--title")
+    s.add_argument("--owner"); s.add_argument("--agent"); s.add_argument("--place")
+    s.add_argument("--kind"); s.add_argument("--source-ref", dest="source_ref")
+    s.add_argument("--status"); s.add_argument("--force", action="store_true"); s.set_defaults(func=cmd_update)
     s = sub.add_parser("cancel"); s.add_argument("id", type=int); s.set_defaults(func=cmd_cancel)
     s = sub.add_parser("check"); s.add_argument("--start", required=True); s.add_argument("--end", required=True); s.add_argument("--owner", default=""); s.add_argument("--place", default=""); s.set_defaults(func=cmd_check)
     a = p.parse_args(); sys.exit(a.func(a))

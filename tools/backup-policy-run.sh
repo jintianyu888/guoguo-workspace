@@ -8,6 +8,8 @@ export PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
 LK=state/work/backup-policy.lock
 exec 9>"$LK"
 flock -n 9 || { echo "$(date '+%F %T') SKIP 已有实例" >> state/work/backup-policy.log; exit 0; }
+# 先刷新总账（state/ledger/backups.db），策略与报表都以账本为准
+python3 tools/backup-ledger.py scan >/dev/null 2>&1 || true
 ARGS=(--repair)
 if [ -f state/work/backup-policy-allow-delete ]; then
   ARGS+=(--apply)
