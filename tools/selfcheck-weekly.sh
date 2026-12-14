@@ -17,6 +17,6 @@ openclaw config get messages.responseUsage 2>&1 | head -n 1 | sed 's/^/- respons
 openclaw config get messages.queue 2>&1 | head -n 1 | sed 's/^/- queue: /'
 echo
 echo '## 4) 健康检查'
-timeout 90 openclaw doctor 2>&1 | tail -n 10 | sed 's/^/- /'
+timeout 300 openclaw doctor 2>&1 | tail -n 10 | sed 's/^/- /'
 } > $O 2>&1
 echo ""; echo "报告: $O"
