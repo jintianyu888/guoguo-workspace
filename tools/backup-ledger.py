@@ -181,6 +181,23 @@ def runs(args):
     ok = c.execute("SELECT COUNT(*) FROM runs WHERE result='ok'").fetchone()[0]
     print("\n累计 %s 次运行，成功 %s，总耗时 %.1f 小时" % (tot[0], ok, (tot[1] or 0) / 3600))
 
+def busy(path):
+    """有进程正在读写该文件则视为在途，绝不清理（2026-12-14 误删 195G 在途副本事故）。"""
+    try:
+        r = subprocess.run(["fuser", path], capture_output=True)
+        if r.returncode == 0 and (r.stderr or b"").strip():
+            return True
+    except Exception:
+        pass
+    try:
+        out = subprocess.run(["pgrep", "-af", "rsync|gzip|dd "], capture_output=True, text=True).stdout
+        base = os.path.basename(path)
+        if base and base in out:
+            return True
+    except Exception:
+        pass
+    return False
+
 def janitor(args):
     c = db()
     now = datetime.datetime.now()
@@ -192,6 +209,9 @@ def janitor(args):
     for disk, size, path, age in killed:
         print("%s清 %-3s %6.1fG 龄 %.1fh  %s" % ("[apply] " if args.apply else "[dry]   ", disk, size / (1024 ** 3), age, os.path.basename(path)))
         if args.apply:
+            if busy(path):
+                print("  跳过：仍有进程在读写，视为在途")
+                continue
             try:
                 os.remove(path)
             except OSError as e:
