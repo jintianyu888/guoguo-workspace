@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# pkg-smoke.sh v1.0 (2026-12-10) —— 升级后的分层冒烟：导入 -> 底层能力 -> 真实动作
+# pkg-smoke.sh v1.1 (2026-12-15) —— 升级后的分层冒烟：导入 -> 底层能力 -> 真实动作
+# v1.1 2026-12-15: 补 ~/.local/bin 进 PATH（夜间 cron/systemd 环境无该目录，fw-decode 裸调 ffmpeg 误杀 FileNotFoundError）
 # 用法: pkg-smoke.sh asr|embed
 # 退出码: 0 通过 / 3 失败 / 4 路径不可用
 set -uo pipefail
 W=/home/j/.openclaw/workspace
+export PATH="${HOME:-/home/j}/.local/bin:$PATH"
 if [ $# -lt 1 ]; then echo "用法: pkg-smoke.sh asr|embed" >&2; exit 4; fi
 V=$1
 case "$V" in

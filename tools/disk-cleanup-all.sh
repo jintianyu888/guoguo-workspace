@@ -33,7 +33,7 @@ COUNT=0; TOTAL=0; SKIP=0; REJECT=0; DELETED=0
 say "== 磁盘统一清理 v3 $(date '+%F %T')  DRY=$DRY =="
 for d in d e h x; do say "   盘 $d: 已用 $(used_pct $d)"; done
 say "   清单：$MANIFEST"
-[ "$FAST" = "1" ] && say "   FAST=1 预演：每个目标按目录序取前 200 条，不统计体积（真删必须 FAST=0）"
+[ "$FAST" = "1" ] && say "   FAST=1 预演：每个目标按目录序取前 200 条，残骸仅浅扫 2 层，不统计体积（真删必须 FAST=0）"
 
 # ---------- 采集：白名单内的候选 ----------
 collect(){ # $1=root  $2=分钟  $3=类型(trash|residue)
@@ -48,7 +48,9 @@ collect(){ # $1=root  $2=分钟  $3=类型(trash|residue)
       printf "%s\t%s\t%s\t%s\n" "$kind" "$rp" "$(bytes_of "$r_it")" "$r_it" >> "$MANIFEST"
     done
   else
-    find "$rp" -maxdepth 6 -type f \( -name '*.tmp' -o -name '*.part' -o -name '*.stale' -o -name '*.crdownload' \) -mmin +"$pmin" 2>/dev/null | { [ -n "$cap" ] && head -200 || cat; } | while IFS= read -r f; do
+    # FAST 只浅扫 2 层（store/cloud-backup 全树 30s+，预演不需要）
+    local md=6; [ "$FAST" = "1" ] && md=2
+    find "$rp" -maxdepth "$md" -type f \( -name '*.tmp' -o -name '*.part' -o -name '*.stale' -o -name '*.crdownload' \) -mmin +"$pmin" 2>/dev/null | { [ -n "$cap" ] && head -200 || cat; } | while IFS= read -r f; do
       r_f=$(realpath -m "$f" 2>/dev/null) || continue
       case "$r_f" in "$rp"/*) ;; *) echo "REJECT\t0\t$f" >> "$MANIFEST"; continue;; esac
       if command -v fuser >/dev/null 2>&1 && fuser "$r_f" >/dev/null 2>&1; then echo "SKIP\t0\t$r_f" >> "$MANIFEST"; continue; fi
