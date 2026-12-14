@@ -69,6 +69,24 @@ if [ -f "$DST/$N" ]; then
   if [ "${RH:-}" = "$H" ] && [ "${RS:-0}" = "$SZ" ]; then say "⏩ 远端已一致，跳过 $N"; exit 0; fi
 fi
 
+# 2026-12-14：远端有文件但缺 sidecar → 只读算一次远端哈希并回填，避免每晚整份重推
+if [ -f "$DST/$N" ] && [ ! -f "$DST/$N.sha256" ]; then
+  RS=$(stat -c%s "$DST/$N" 2>/dev/null)
+  if [ "${RS:-0}" = "$SZ" ]; then
+    ERR2=/tmp/.push-r.$$; rm -f "$ERR2"
+    RH=$(timeout 3000 dd if="$DST/$N" bs=8M iflag=fullblock 2>"$ERR2" | sha256sum 2>/dev/null | awk '{print $1}')
+    rc2=$?
+    if [ "${rc2:-1}" != "124" ] && [ "${rc2:-1}" != "137" ] && [ "${RH:-}" = "$H" ]; then
+      printf '%s  %s\n' "$H" "$N" > "$DST/$N.sha256.tmp" && sync "$DST/$N.sha256.tmp" 2>/dev/null
+      if [ "$(awk '{print $1}' "$DST/$N.sha256.tmp" 2>/dev/null)" = "$H" ]; then
+        mv -f "$DST/$N.sha256.tmp" "$DST/$N.sha256"; sync "$DST" 2>/dev/null || true
+        say "⏩ 远端已一致（补旁证），跳过 $N"; exit 0
+      fi
+    fi
+    say "远端缺旁证且哈希不符或读取超时，按重推处理 $N"
+  fi
+fi
+
 # 空间预检
 AV=$(df -Pk "$DST" 2>/dev/null | awk 'NR==2{print $4}')
 case "${AV:-}" in ''|*[!0-9]*) say "❌ 取目标可用空间失败"; exit 3;; esac
@@ -77,7 +95,13 @@ if [ "$AV" -le $((SZ/1024+MARGIN_KB)) ]; then
 fi
 
 say "=== 推送 $N ($SZ 字节) → 新NAS ==="
-if ! cp --sparse=always "$F" "$DST/$N.part"; then say "❌ 复制失败 $N"; rm -f "$DST/$N.part"; exit 4; fi
+PSZ=$(stat -c%s "$DST/$N.part" 2>/dev/null || echo 0)
+if [ "$PSZ" -gt 0 ] && [ "$PSZ" -lt "$SZ" ]; then
+  say "续传已有 .part：$PSZ / $SZ $N"
+  rsync -a --append-verify --inplace "$F" "$DST/$N.part" >>"$LOG" 2>&1 || { say "❌ 续传失败 $N"; exit 4; }
+else
+  if ! cp --sparse=always "$F" "$DST/$N.part"; then say "❌ 复制失败 $N"; rm -f "$DST/$N.part"; exit 4; fi
+fi
 # 关键：先把脏页刷到 NAS，再复读校验（否则哈希读的是本机缓存，等于自证）
 sync "$DST/$N.part" 2>/dev/null || sync
 LSZ=$(stat -c%s "$DST/$N.part" 2>/dev/null)

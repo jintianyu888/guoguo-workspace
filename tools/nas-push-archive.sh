@@ -181,6 +181,27 @@ if [ "$1" = "push" ]; then
     [ "$ok" = "1" ] || timeout 30 ssh -o BatchMode=yes nas "rm -f '$RD/$B.part'" 2>/dev/null || true
   fi
   if [ "$ok" = "1" ]; then
+    # 2026-12-14：写 sidecar，供 push-one 判定「已一致」；失败只记日志，不中断链
+    if [ ! -f "$DEST/$B.sha256" ]; then
+      EHS=/tmp/.nas-h.$$; rm -f "$EHS"
+      NH=$(timeout 3000 dd if="$DEST/$B" bs=8M iflag=fullblock 2>"$EHS" | sha256sum 2>/dev/null | awk '{print $1}')
+      NR=$(stat -c%s "$DEST/$B" 2>/dev/null || echo 0)
+      case "${NH:-}" in
+        ""|*[!0-9a-f]*) echo "⚠️ sidecar 计算失败（哈希无效），本次不写：$B" >> "$LOG" ;;
+        *)
+          if [ "${NR:-0}" = "$S" ]; then
+            printf '%s  %s\n' "$NH" "$B" > "$DEST/$B.sha256.tmp" 2>/dev/null && sync "$DEST/$B.sha256.tmp" 2>/dev/null
+            if [ "$(awk '{print $1}' "$DEST/$B.sha256.tmp" 2>/dev/null)" = "$NH" ]; then
+              mv -f "$DEST/$B.sha256.tmp" "$DEST/$B.sha256"; sync "$DEST" 2>/dev/null || true
+              echo "✅ 已写 NAS sidecar: $B" >> "$LOG"
+            else
+              echo "⚠️ sidecar 复读不符，本次不写：$B" >> "$LOG"; rm -f "$DEST/$B.sha256.tmp" 2>/dev/null
+            fi
+          else
+            echo "⚠️ 远端大小 $NR != 本地 $S，不写 sidecar：$B" >> "$LOG"
+          fi ;;
+      esac
+    fi
     echo "✅ 归档已推送到新 NAS: $B ($S 字节)" | tee -a "$LOG"
     exit 0
   fi
