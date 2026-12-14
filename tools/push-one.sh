@@ -96,7 +96,9 @@ fi
 
 say "=== 推送 $N ($SZ 字节) → 新NAS ==="
 PSZ=$(stat -c%s "$DST/$N.part" 2>/dev/null || echo 0)
-if [ "$PSZ" -gt 0 ] && [ "$PSZ" -lt "$SZ" ]; then
+if [ "$PSZ" = "$SZ" ]; then
+  say "已有满尺寸 .part，直接校验 $N"
+elif [ "$PSZ" -gt 0 ] && [ "$PSZ" -lt "$SZ" ]; then
   say "续传已有 .part：$PSZ / $SZ $N"
   rsync -a --append-verify --inplace "$F" "$DST/$N.part" >>"$LOG" 2>&1 || { say "❌ 续传失败 $N"; exit 4; }
 else
@@ -104,8 +106,11 @@ else
 fi
 # 关键：先把脏页刷到 NAS，再复读校验（否则哈希读的是本机缓存，等于自证）
 sync "$DST/$N.part" 2>/dev/null || sync
+# 2026-12-14：大文件直读会 Cannot allocate memory，改 dd 管道；读错/超时不认
+EHPV=/tmp/.push-v.$$; rm -f "$EHPV"
+LH=$(timeout 5400 dd if="$DST/$N.part" bs=8M iflag=fullblock 2>"$EHPV" | sha256sum 2>/dev/null | awk '{print $1}')
 LSZ=$(stat -c%s "$DST/$N.part" 2>/dev/null)
-LH=$(sha256sum "$DST/$N.part" 2>/dev/null | awk '{print $1}')
+if grep -qi 'error\|cannot\|No space' "$EHPV" 2>/dev/null; then say "❌ 校验读出错 $N"; exit 4; fi
 if [ "$LH" = "$H" ] && [ "$LSZ" = "$SZ" ]; then
   mv -f "$DST/$N.part" "$DST/$N" || { say "❌ 改名失败（保留 .part）"; exit 5; }
   printf '%s  %s\n' "$H" "$N" > "$DST/$N.sha256.tmp" || { say "❌ sidecar 写入失败 $N"; exit 6; }
