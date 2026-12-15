@@ -111,9 +111,27 @@ def main():
     if not first_run and new_sigs:
         detail = '；'.join('AMS%s-%s %s %s 余%s%%' % (a['unit'], a['slot'], a['type'], a['color'], a['remain']) for a in new_sigs)
         ev.append('【3D 打印·装料】检测到新耗材：' + detail)
-    new_hms = [h for h in now['hms'] if h not in (prev.get('hms') or [])]
-    if new_hms and cs != 'FAILED':
-        ev.append('【3D 打印告警】HMS %s（%s）' % (new_hms[:2], name))
+    # 2026-12-15 主公令：同一 HMS 告警 12 小时内只报一次（之前读数抖动导致反复推送）
+    _hn_f = OUT / 'hms-notified.json'
+    try:
+        _hn = json.loads(_hn_f.read_text())
+    except Exception:
+        _hn = {}
+    _hn_now = {}
+    _hn_new = []
+    for h in (now['hms'] or []):
+        _k2 = str(h)
+        _hn_now[_k2] = 1
+        if _k2 not in _hn or time.time() - float(_hn.get(_k2) or 0) > 43200:
+            _hn_new.append(h)
+            _hn[_k2] = time.time()
+    _hn = {k: v for k, v in _hn.items() if k in _hn_now or time.time() - float(v) < 43200}
+    try:
+        _hn_f.write_text(json.dumps(_hn))
+    except Exception:
+        pass
+    if _hn_new and cs != 'FAILED':
+        ev.append('【3D 打印告警·只报一次】HMS %s（%s）｜码 196616 等属 AI 缠丝检测 0300_8003 同一次：清废丝后点继续' % (_hn_new[:2], name))
 
     for line in ev:
         with EVENTS.open('a') as f:

@@ -30,6 +30,33 @@ def gateway_rss_mb():
         return None
     return None
 
+def _feishu_accounts():
+    try:
+        raw = sh("openclaw config get channels.feishu", 30)
+        return (json.loads(raw or "{}").get("accounts") or {})
+    except Exception:
+        return {}
+
+
+def missing_butler_secrets():
+    acc = _feishu_accounts()
+    need = ("useful", "work", "infoboard", "project", "company1", "company2", "company3")
+    return [k for k in need if not (acc.get(k) or {}).get("appSecret")]
+
+
+def ds_key_plaintext():
+    try:
+        d = json.load(open("/home/j/.openclaw/openclaw.json"))
+        prov = (d.get("models") or {}).get("providers") or {}
+        for pn in ("deepseek", "deepseek-anthropic"):
+            k = (prov.get(pn) or {}).get("apiKey")
+            if isinstance(k, str) and len(k) > 8:
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def checks():
     out = []
     rss = gateway_rss_mb()
@@ -58,10 +85,13 @@ def checks():
     if "ok" not in rc:
         out.append(("maint-nas-ssh", "P2", "🔧需主公：群晖 SSH 不通，历史缺口归档补推不了",
                     "步骤见 %s §5" % DOC))
-    out.append(("maint-secrets", "P2", "🔧需主公：7 个管家 Secret 待录入（有用/干活/信息板/项目/公司1-3）",
-                "步骤见 %s §6；加密窗口一次一个" % DOC))
-    out.append(("maint-ds-key", "P3", "🔧需主公：DeepSeek 密钥明文迁移 go/no-go（迁移后需轮换旧 key）",
-                "步骤见 %s §7" % DOC))
+    miss = missing_butler_secrets()
+    if miss:
+        out.append(("maint-secrets", "P2", "🔧需主公：7 个管家 Secret 待录入（缺 %s）" % "/".join(miss),
+                    "步骤见 %s §6；加密窗口一次一个" % DOC))
+    if ds_key_plaintext():
+        out.append(("maint-ds-key", "P3", "🔧需主公：DeepSeek 密钥明文迁移 go/no-go（迁移后需轮换旧 key）",
+                    "步骤见 %s §7" % DOC))
     return out
 
 def main():
@@ -96,6 +126,18 @@ def main():
         items.append({"no": maxno, "id": tid, "title": title, "status": "pending",
                       "priority": prio, "owner": "主公", "created": now.strftime("%Y-%m-%d"),
                       "updated": now.strftime("%Y-%m-%d"), "note": note, "auto_key": key})
+        # 2026-12-15 修：以前只写 tasks.json（视图），造成 tasks.db 与视图分叉（一致=False）。
+        # 现在同步写进 tasks.db（走 tasks-db.py 入口），写完再 export 视图。
+        if not dry:
+            try:
+                rc_add = subprocess.run(
+                    ["python3", WS + "/tools/tasks-db.py", "add", str(maxno), title,
+                     "status=pending", "prio=" + str(prio), "verify=HUMAN:主公操作",
+                     "note=" + note, "--force"], capture_output=True, text=True, timeout=40).returncode
+                if rc_add != 0:
+                    print("WARN tasks-db add rc=%s for #%s" % (rc_add, maxno))
+            except Exception as e:
+                print("WARN tasks-db add failed:", e)
         reg[key] = {"id": tid, "added": now.strftime("%Y-%m-%d %H:%M")}
         added.append(title)
     d["items"] = items
@@ -107,6 +149,11 @@ def main():
     with open(tmp, "w") as f: json.dump(d, f, ensure_ascii=False, indent=1)
     os.replace(tmp, LEDGER)
     json.dump(reg, open(REG, "w"), ensure_ascii=False, indent=1)
+    if added:
+        try:
+            subprocess.run(["python3", WS + "/tools/tasks-db.py", "export"], capture_output=True, text=True, timeout=40)
+        except Exception:
+            pass
     print("新增 %d 条待办（主公操作）" % len(added))
     for a in added: print(" -", a)
     return 0
