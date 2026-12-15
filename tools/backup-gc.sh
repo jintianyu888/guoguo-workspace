@@ -28,6 +28,8 @@ FREED_TOTAL=0
 DEL_TOTAL=0
 ERR=0
 say(){ echo "$(date "+%F %T") $*" >> "$LOG"; }
+# 2026-12-15 全局急停：touch state/disk/.freeze 立刻停手
+if [ -f "$W/state/disk/.freeze" ]; then say "FROZEN 急停文件 $W/state/disk/.freeze 存在，本次跳过"; exit 0; fi
 
 if [ "${GC_FORCE:-0}" != "1" ] && pgrep -f "rsync .*openclaw-backups|tar czf .*openclaw" >/dev/null 2>&1; then
   say "存在备份进程，本轮跳过"

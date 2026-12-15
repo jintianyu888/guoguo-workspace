@@ -14,6 +14,9 @@ BASES = ['/mnt/x/openclaw-backups', '/mnt/h/openclaw-backups',
          '/mnt/nas/archive/jinyu/openclaw-archives']
 LEDGER = '/home/j/.openclaw/workspace/state/backup/archive-purge-ledger.jsonl'
 MIN_DAYS = 7
+# 2026-12-15 全局急停：touch state/disk/.freeze 立刻停手
+if os.path.exists('/home/j/.openclaw/workspace/state/disk/.freeze'):
+    print('FROZEN: state/disk/.freeze 存在，跳过'); sys.exit(0)
 APPLY = '--apply' in sys.argv
 # 2026-11-10 18:20 主公令：超过 7 天的存档正常没用了 —— 允许删掉「最后一份」
 ALLOW_LAST = '--allow-last-copy' in sys.argv

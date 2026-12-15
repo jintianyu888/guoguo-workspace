@@ -120,7 +120,7 @@ def du(p):
 
 # ---- 空间门禁（2026-12-13 事故后加）----
 # SINK 段与 REPAIR 段必须共用同一判据，口径不一致就会出现"一处有护栏、一处没有"。
-REPAIR_MAXPCT = float(os.environ.get("BP_REPAIR_MAXPCT", "80"))
+REPAIR_MAXPCT = float(os.environ.get("BP_REPAIR_MAXPCT", "88"))  # 2026-12-15 双审：80→88 解 SINK 死锁（单副本下沉优先于 GC 腾位）
 RESERVE_B = int(float(os.environ.get("BP_REPAIR_RESERVE_G", "150")) * 1e9)
 SIZE_SAFETY = float(os.environ.get("BP_SIZE_SAFETY", "1.15"))
 # 同一物理盘的多条路径按设备号归并，避免 queued 计算分裂
@@ -175,6 +175,19 @@ def main():
     # --dry：只出计划，绝不执行（原脚本 --repair 会真的开始搬，误触即灌盘）
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
+    # 2026-12-15 全局急停（双审采纳）：touch state/disk/.freeze 即令全部删除/搬运执行器立刻收手
+    if (W / "state/disk/.freeze").exists():
+        print("FROZEN: state/disk/.freeze 存在，跳过执行（只读退出）")
+        log("FROZEN state/disk/.freeze 存在，跳过")
+        return 0
+    if a.apply and not a.dry:
+        import fcntl
+        _lk = open(W / "state/work/backup-policy.lock", "w")
+        try:
+            fcntl.flock(_lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("BUSY: 另一个 backup-policy 在跑，退出")
+            return 0
     STATE.mkdir(parents=True, exist_ok=True)
     inv = scan()
     names = [n for n in inv if dkey(n)]
@@ -229,6 +242,52 @@ def main():
                 plan["deletes"].append({"loc": loc, "name": n, "size": inv[n]["size"],
                                         "why": f"水位{pct:.0f}%延伸", "rest": len(rest)})
                 extra += 1
+
+    # 2026-12-15 双审采纳：槽位=份数 ∧ GB 预算（防单份体积上涨撑爆）
+    CAP_GB = {'x': 500, 'd': 400, 'e': 600, 'h': 600, 'nas': 2500}
+    for loc, path, tier, slots in LOCS:
+        cap = CAP_GB.get(loc)
+        if not cap:
+            continue
+        loc_names = [n for n in inv if loc in inv[n]["locs"]]
+        cur = sum(inv[n]["size"] for n in loc_names
+                  if not any(d["loc"] == loc and d["name"] == n for d in plan["deletes"]))
+        for n in sorted(loc_names, key=dkey):
+            if cur <= cap * 1e9:
+                break
+            if n == newest or any(d["loc"] == loc and d["name"] == n for d in plan["deletes"]):
+                continue
+            plan["deletes"].append({"loc": loc, "name": n, "size": inv[n]["size"],
+                                    "why": f"超容量预算>{cap}G", "rest": 0})
+            cur -= inv[n]["size"]
+
+    # 2026-12-15 修（双删 bug，双审 20261215-131953 采纳）：同一对象多盘同时删会把对象删到只剩 1 份。
+    # 按「整批删除后剩余」重算：每对象最多删到剩 ≥2 份且含冷档，多的撤销进 protected；顺带去掉重复条目。
+    _seen = set(); _uniq = []
+    for _d in plan["deletes"]:
+        _k = (_d["loc"], _d["name"])
+        if _k in _seen:
+            continue
+        _seen.add(_k); _uniq.append(_d)
+    plan["deletes"] = _uniq
+    from collections import defaultdict as _dd
+    _by = _dd(list)
+    for _d in plan["deletes"]:
+        _by[_d["name"]].append(_d)
+    _final = []
+    for _n, _ds in _by.items():
+        _solid = set(inv[_n]["solid"])
+        _kept = []
+        for _d in _ds:
+            _rest = _solid - {x["loc"] for x in _kept} - {_d["loc"]}
+            if len(_rest) >= 2 and (_rest & COLD):
+                _kept.append(_d)
+            else:
+                plan["protected"].append(f"{_d['loc']}:{_n} 同批删除后仅{len(_rest)}份/冷档{bool(_rest & COLD)}，撤销")
+        for _d in _kept:
+            _d["rest"] = len(_solid - {x["loc"] for x in _kept})
+            _final.append(_d)
+    plan["deletes"] = _final
 
     # 下沉：单副本对象先复制到另一块冷/温盘，之后才允许删原副本
     for n, e in inv.items():

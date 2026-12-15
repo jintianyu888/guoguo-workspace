@@ -9,6 +9,8 @@
 # 用法：DRY=1 干跑（默认，只出清单）/ DRY=0 真删 / AGE_MIN=180 覆盖回收站批次阈值
 set -uo pipefail
 W=/home/j/.openclaw/workspace
+# 2026-12-15 全局急停：touch state/disk/.freeze 立刻停手
+if [ -f "$W/state/disk/.freeze" ]; then echo "FROZEN 急停文件存在，跳过"; exit 0; fi
 DRY=${DRY:-1}
 if [ "${DRY}" = "0" ] && [ "${FAST:-0}" = "1" ]; then echo "拒绝：FAST=1 只允许预演，真删必须 FAST=0"; exit 2; fi
 FAST=${FAST:-0}          # 1=预演快扫：每目标最多 200 条、不统计体积（真删必须 FAST=0）
@@ -157,5 +159,9 @@ timeout 30 sh $W/tools/notify.sh "🧹 磁盘统一清理(DRY=$DRY)：处理 $CO
 timeout 180 /usr/bin/python3 "$W/tools/space-audit.py" >/dev/null 2>&1 || true
 # 2026-11-10 主公批准 #972：保留回收站到期归档清理（>=7 天 + >=2 同尺寸副本 + 至少留 1 份）
 timeout 600 /usr/bin/python3 "$W/tools/archive-trash-purge.py" --apply --allow-last-copy --min-days=7 >>"$W/state/backup/archive-purge.log" 2>&1 || true
+if [ "$DRY" = "0" ]; then
+  # 2026-12-15 空间规则执行器（policy.json 真源；自带 .freeze / 单日熔断 / realpath 白名单）
+  timeout 900 /usr/bin/python3 "$W/tools/space-policy.py" --apply >> "$W/state/disk/space-policy.log" 2>&1 || true
+fi
 flock -u 9; exec 9>&-
 exit 0
