@@ -20,6 +20,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -174,7 +175,7 @@ def collect(jobs, now_ms):
             payload = j.get("payload") if isinstance(j.get("payload"), dict) else {}
             long_job = _as_int(payload.get("timeoutSeconds")) >= 1800 or _as_int(payload.get("noOutputTimeoutSeconds")) >= 1800
             threshold = max(OVERDUE, 3 * 3600) if long_job else OVERDUE
-            if now_ms > nxt + threshold * 1000 and not backups_running():
+            if now_ms > nxt + threshold * 1000 and not backups_running() and not job_process_running(j):
                 out.append(("overdue", jid, name, "计划时间已过 %d 分钟仍未运行" % late, n))
     return out
 
@@ -224,6 +225,59 @@ def backups_running():
             return False
         return True
     except Exception:
+        return False
+
+
+def job_process_running(j):
+    """2026-12-15：长任务（NVR 续跑最长 4h）还在跑时 gateway 的 lastRunAtMs 要等结束才更新，
+    会被 overdue 误判「未运行」。按 payload 里的脚本名 pgrep，活着且日志 30 分钟内有写入才豁免；
+    5h 上限 = 任务 timeoutSeconds 4h + 1h 缓冲（活过 5h 视为僵死，不再豁免）。
+    开关：CFA_PROC_EXEMPT=0 可一键关闭豁免。"""
+    if os.environ.get("CFA_PROC_EXEMPT", "1") == "0":
+        return False
+    try:
+        pl = j.get("payload") if isinstance(j, dict) else None
+        argv = pl.get("argv") if isinstance(pl, dict) else None
+        if not isinstance(argv, list) or not argv:
+            return False
+        names = []
+        for t in argv:
+            for w in str(t).split():
+                if w.endswith((".sh", ".py")):
+                    names.append(os.path.basename(w))
+        if not names:
+            return False
+        pat = "|".join(re.escape(n) for n in names)
+        p = subprocess.run(["pgrep", "-af", pat], capture_output=True, text=True, timeout=10)
+        pids = [ln.split()[0] for ln in p.stdout.splitlines() if ln.strip()]
+        if not pids:
+            return False
+        ps = subprocess.run(["ps", "-o", "etimes=", "-p", ",".join(pids)], capture_output=True, text=True, timeout=10)
+        secs = [int(x) for x in ps.stdout.split() if x.strip().isdigit()]
+        if secs and max(secs) >= 5 * 3600:
+            return False
+        # 存活≠有进展（qwen4/glm 12-15 双审）：state/work 下同名日志 30 分钟内要有写入
+        stems = [os.path.splitext(n)[0] for n in names]
+        tokens = set()
+        for s in stems:
+            tokens.add(s)
+            tokens.add(s.split("-")[0])
+        wd = os.path.join(W, "state", "work")
+        now = time.time()
+        try:
+            for fn in os.listdir(wd):
+                if not any(t and t in fn for t in tokens):
+                    continue
+                try:
+                    if now - os.path.getmtime(os.path.join(wd, fn)) <= 1800:
+                        return True
+                except OSError:
+                    continue
+        except OSError:
+            pass
+        return False
+    except Exception as e:
+        log("job_process_running 检查失败：%s" % e)
         return False
 
 
