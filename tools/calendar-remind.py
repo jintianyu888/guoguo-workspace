@@ -156,7 +156,13 @@ def main():
         log("[dry-run] " + text.replace("\n", " / "))
         return 0
 
-    r = subprocess.run(["bash", NOTIFY, text], capture_output=True, text=True, timeout=180)
+    # 2026-12-15 主公令：日程提醒从日程管家(calendar)账号发，不再借维护管家通道
+    _env = dict(os.environ)
+    _env.setdefault("NOTIFY_ACCOUNT", "calendar")
+    _env.setdefault("NOTIFY_TARGET", "user:ou_3e52ae42b909ed837f04328ea592fe54")
+    _env.setdefault("NOTIFY_FROM", "calendar")
+    _env.setdefault("NOTIFY_BELONG", "calendar")
+    r = subprocess.run(["bash", NOTIFY, text], capture_output=True, text=True, timeout=180, env=_env)
     ok = r.returncode == 0
     log("推送 %s rc=%d %s" % ("OK" if ok else "FAIL", r.returncode, text.replace("\n", " / ")))
     if not ok:
