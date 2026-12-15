@@ -37,7 +37,7 @@ if [ "$hh" -ge 10 ]; then
 fi
 
 # 4 备份类 cron 连续报错（每 2 小时查一次，避免频繁拉 CLI）
-if [ $(( $(date +%H) % 2 )) -eq 0 ] && [ "$(date +%M)" -lt 30 ]; then
+if [ $(( 10#$(date +%H) % 2 )) -eq 0 ] && [ "$(date +%M)" -lt 30 ]; then
   tmp=$(mktemp)
   timeout 120 openclaw cron list --json --timeout 60000 > "$tmp" 2>/dev/null || true
   bad=$(python3 - "$tmp" <<PYEOF
