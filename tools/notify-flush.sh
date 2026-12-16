@@ -29,11 +29,13 @@ for f in "$Q"/*.json; do
   fi
   MSG=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));print(d.get("message",""))' "$f" 2>/dev/null)
   ALERT=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));print(int(d.get("alert",0)))' "$f" 2>/dev/null)
+  AGENT=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1],encoding="utf-8"));print(d.get("agent",""))' "$f" 2>/dev/null)
+  [ -n "$AGENT" ] || AGENT="replay"
   if [ -z "$MSG" ]; then
     mv -f "$f" "$DEAD/" 2>/dev/null; log "BAD $(basename "$f") 无法解析"; FAIL=$((FAIL+1)); continue
   fi
   if [ "$DRY" = "1" ]; then echo "[dry] $MSG"; SENT=$((SENT+1)); continue; fi
-  if NOTIFY_NOQUEUE=1 bash "$W/tools/notify.sh" $([ "${ALERT:-0}" = "1" ] && echo --alert) "$MSG" >/dev/null 2>&1; then
+  if NOTIFY_AGENT="$AGENT" NOTIFY_NOQUEUE=1 bash "$W/tools/notify.sh" $([ "${ALERT:-0}" = "1" ] && echo --alert) "$MSG" >/dev/null 2>&1; then
     rm -f "$f"; SENT=$((SENT+1)); log "SENT $(basename "$f") ${MSG:0:40}"
   else
     mv -f "$f" "$DEAD/" 2>/dev/null; FAIL=$((FAIL+1)); log "FAIL->dead $(basename "$f") ${MSG:0:40}"

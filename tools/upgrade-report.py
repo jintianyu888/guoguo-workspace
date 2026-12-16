@@ -182,16 +182,23 @@ def main():
 
     out = os.path.join(W, "docs", "升级报告-%s.md" % day)
     os.makedirs(os.path.dirname(out), exist_ok=True)
+    try:
+        prev_md = open(out, encoding="utf-8").read()
+    except FileNotFoundError:
+        prev_md = ""
     open(out, "w", encoding="utf-8").write(md)
     open(os.path.join(W, "state/work/upgrade-report-latest.md"), "w", encoding="utf-8").write(md)
     with open(LEDGER, "a", encoding="utf-8") as f:
         f.write(json.dumps({"at": time.strftime("%F %T"), "date": day, "batches": total,
                             "ok": good, "bad": bad, "file": out}, ensure_ascii=False) + "\n")
 
-    if a.push:
+    if a.push and md != prev_md:
+        # 2026-12-16：内容没变不再重复推（原先 pkg-upgrade-nightly + component-nightly 一天推两次）：
+        # 推送带 NOTIFY_IMPORTANT=1，静音闸门 important 档放行，不再被系统桶静音吞掉
         short = "【升级报告 %s】批次 %d（合格 %d）｜npm %d｜yt-dlp %s\n%s" % (
             day, total, good, len(npm), "更新" if (yt or {}).get("ok") else "无变化", out)
-        subprocess.run(["bash", os.path.join(W, "tools/notify.sh"), short], env=ENV, timeout=90)
+        env2 = dict(ENV, NOTIFY_IMPORTANT="1", NOTIFY_AGENT="upgrade-report")
+        subprocess.run(["bash", os.path.join(W, "tools/notify.sh"), short], env=env2, timeout=90)
 
     print(md if not a.json else json.dumps({"file": out, "batches": items, "npm": npm}, ensure_ascii=False))
     return 0

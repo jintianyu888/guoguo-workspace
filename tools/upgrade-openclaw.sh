@@ -294,7 +294,7 @@ if [ -f "$WS/state/work/pending-backup-push" ]; then
 fi
 
 # 2026-11-30：完成通告走 lenient（失败不回退升级结论，但写调用点账并可回查）
-if [ "$MODE" = upgrade ]; then NOTIFY_LENIENT=1 notify_strict say "OpenClaw 升级完成：$CUR → $(ver)；自检 $SC2；对齐 rc=$SARC；报告 state/work/upgrade-report-$TSTAMP.md" 60 || say "  （飞书通知失败 rc=$?，不影响升级；账 state/work/notify-callsite-fail.jsonl）"; fi
+if [ "$MODE" = upgrade ]; then NOTIFY_IMPORTANT=1 NOTIFY_LENIENT=1 notify_strict say "OpenClaw 升级完成：$CUR → $(ver)；自检 $SC2；对齐 rc=$SARC；报告 state/work/upgrade-report-$TSTAMP.md" 60 || say "  （飞书通知失败 rc=$?，不影响升级；账 state/work/notify-callsite-fail.jsonl）"; fi
 note postcheck "selfcheck=$SC2 schedule_rc=$SARC"
 }
 

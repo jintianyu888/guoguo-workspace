@@ -11,7 +11,7 @@ Q=$W/state/work/restart-queue.md
 LOG=$W/state/work/restart-window.log
 mkdir -p "$(dirname "$LOG")"
 say(){ printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG"; }
-notify(){ timeout 60 bash "$W/tools/notify.sh" "$1" >/dev/null 2>&1 || true; }
+notify(){ NOTIFY_IMPORTANT=1 timeout 60 bash "$W/tools/notify.sh" "$1" >/dev/null 2>&1 || true; }
 
 say "===== 重启窗口开始 dry=$DRY ====="
 

@@ -55,7 +55,7 @@ fi
 if [ "$MAN_N" -gt 0 ]; then
   say "有 $MAN_N 个待批批次，等白天半价窗"
   if [ ! -f "$OUT/notified-$(date +%F)" ]; then
-    timeout 60 bash "$W/tools/notify.sh" "依赖升级：自动 $AUTO_N 批完成；$MAN_N 批需批准（详见 state/work/pkgup/plan-latest.md）" || true
+    NOTIFY_IMPORTANT=1 timeout 60 bash "$W/tools/notify.sh" "依赖升级：自动 $AUTO_N 批完成；$MAN_N 批需批准（详见 state/work/pkgup/plan-latest.md）" || true
     touch "$OUT/notified-$(date +%F)"
   fi
 fi

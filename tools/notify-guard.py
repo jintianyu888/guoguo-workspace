@@ -1,30 +1,57 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""notify-guard.py — 通知去抖/限流闸门（2026-12-11 主公令）
+"""notify-guard.py — 通知去抖/限流闸门 v2（2026-12-11 立；2026-12-16 优化）
 
 用法（由 notify.sh 内部调用，不给人直接用）：
-  python3 tools/notify-guard.py --agent <id> --text "<正文>" [--level alert|normal|digest] [--target <t>]
+  python3 tools/notify-guard.py --agent <id> --script <名> --text "<正文>" [--level alert|important|normal] [--target <t>]
+  python3 tools/notify-guard.py --flush-due [--limit 3]
 
-判定：
+判定（首行 ACTION）：
   allow   放行
-  dedup   同 agent 同指纹 6 小时内重复 → 丢弃
-  mute    同 agent 10 分钟内 ≥3 条，或 30 分钟内 ≥6 条 → 静音该 agent 60 分钟，
-          只回一条"静音通告"给主公，并把刷屏证据推给 main（果果）去处理根因
-  quota   同 agent 当日 >20 条 → 静默丢弃并记录（不静音、不唤醒）；alert 级别不受限
+  dedup   同桶同指纹 6 小时内重复 → 丢弃（内容已发过）
+  mute    同桶 10 分钟内 ≥3 条，或 30 分钟内 ≥6 条 → 静音该桶 60 分钟，只回一条通告
+  quota   同桶当日 >20 条（或全部 sys: 桶合计每小时 >60 条）→ 静默丢弃
 
-输出：第一行 ACTION，其余为给调用方的说明；退出码 0 一律放行或静音都已处理。
+分档（2026-12-16 主公令：别让静音把有用信息吞了）：
+  alert     永不静音/不占日配额（原有）
+  important 显式 NOTIFY_IMPORTANT=1 才进入；不受 mute/quota 限制，6h 去重指纹保留数字（内容变了能过）；
+            但 10 分钟内 important >6 条仍按刷屏处理（防滥用）
+  normal    受 mute/quota 约束
+
+桶（bucket）：
+  - 管家（main/maint/backup/model/work/calendar…）：按 agent 分桶
+  - 系统脚本（agent 为空或 unknown）：按 sys:<调用脚本名> 分桶，绝不跨脚本互杀
+
+不丢：被 mute/quota 吞掉的全文追加到 state/notify/deferred.jsonl；
+     放行时由 notify.sh 调 --flush-due 顺带补发（只读游标 deferred.offset，不删原文）。
 """
-import argparse, hashlib, json, os, re, sys, time
+import argparse, fcntl, hashlib, json, os, re, sys, time
 
 BASE = os.environ.get("NOTIFY_GUARD_DIR") or os.path.expanduser("~/.openclaw/workspace/state/notify")
 STATE = os.path.join(BASE, "guard.json")
 BURSTS = os.path.join(BASE, "bursts.jsonl")
+DEFERRED = os.path.join(BASE, "deferred.jsonl")
+OFFSET = os.path.join(BASE, "deferred.offset")
+LOCKF = os.path.join(BASE, "guard.lock")
 
 DEDUP_WINDOW = 6 * 3600          # 同指纹 6 小时
 BURST_SHORT_N, BURST_SHORT_W = 3, 600    # 10 分钟 3 条
 BURST_MID_N, BURST_MID_W = 6, 1800       # 30 分钟 6 条
 MUTE_SECONDS = 3600
 DAILY_CAP = 20
+IMPORTANT_BURST_N = 6            # important 10 分钟 >6 条也算刷屏
+GLOBAL_SYS_HOURLY_CAP = 60       # 全部 sys: 桶合计每小时上限
+FLUSH_MIN_AGE = 600              # 积压满 10 分钟才补发
+FLUSH_MAX_ITEMS = 3
+FLUSH_MAX_CHARS = 120
+DEFER_MAX_TEXT = 4000
+COMPACT_AT = 1_000_000
+
+def _lock():
+    os.makedirs(BASE, exist_ok=True)
+    f = open(LOCKF, "w")
+    fcntl.flock(f, fcntl.LOCK_EX)
+    return f
 
 def load():
     try:
@@ -41,95 +68,229 @@ def save(d):
         f.flush(); os.fsync(f.fileno())
     os.replace(tmp, STATE)
 
-def fingerprint(text):
-    t = re.sub(r"\d+", "#", text)
-    t = re.sub(r"[0-9a-f]{8,}", "#", t)
+def fingerprint(text, strict=False):
+    t = text
+    if not strict:
+        t = re.sub(r"\d+", "#", t)
+        t = re.sub(r"[0-9a-f]{8,}", "#", t)
     t = re.sub(r"\s+", "", t)
     return hashlib.sha1(t.encode("utf-8")).hexdigest()[:16]
 
 def log_burst(rec):
     os.makedirs(BASE, exist_ok=True)
-    with open(BURSTS, "a") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    try:
+        with open(BURSTS, "a") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+def defer(bucket, level, reason, text):
+    """被吞消息全文落盘（不丢）：append-only，flush 用 offset 读，不动原文。"""
+    os.makedirs(BASE, exist_ok=True)
+    rec = {"at": time.time(), "ts": time.strftime("%F %T"), "bucket": bucket,
+           "level": level, "reason": reason, "text": (text or "")[:DEFER_MAX_TEXT]}
+    lk = _lock()
+    try:
+        with open(DEFERRED, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    finally:
+        try: fcntl.flock(lk, fcntl.LOCK_UN); lk.close()
+        except Exception: pass
+
+def flush_due(limit=FLUSH_MAX_ITEMS):
+    """取 >=FLUSH_MIN_AGE 的积压（按写入顺序取前 limit 条）拼摘要；只推进游标。"""
+    if not os.path.exists(DEFERRED):
+        return ""
+    lk = _lock()
+    try:
+        try:
+            off = int(open(OFFSET).read().strip() or "0")
+        except Exception:
+            off = 0
+        with open(DEFERRED, "rb") as f:
+            data = f.read()
+        if off > len(data):
+            off = 0
+        now = time.time()
+        pos = off
+        picked = []
+        while pos < len(data) and len(picked) < max(1, limit):
+            nl = data.find(b"\n", pos)
+            if nl == -1:
+                break
+            raw = data[pos:nl]
+            try:
+                r = json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                pos = nl + 1   # 坏行跳过（记入已消费）
+                continue
+            if now - float(r.get("at", 0)) < FLUSH_MIN_AGE:
+                break
+            picked.append(r)
+            pos = nl + 1
+        if not picked:
+            return ""
+        if pos > COMPACT_AT:
+            rest = data[pos:]
+            tmp = DEFERRED + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(rest)
+                f.flush(); os.fsync(f.fileno())
+            os.replace(tmp, DEFERRED)
+            pos = 0
+        tmp = OFFSET + ".tmp"
+        with open(tmp, "w") as f:
+            f.write(str(pos))
+            f.flush()
+        os.replace(tmp, OFFSET)
+        out = ["📦 积压补发｜静音/限额期间有 %d 条未即时送达（全文见 state/notify/deferred.jsonl）" % len(picked)]
+        for r in picked:
+            t = " ".join(str(r.get("text") or "").split())
+            if len(t) > FLUSH_MAX_CHARS:
+                t = t[:FLUSH_MAX_CHARS] + "…"
+            out.append("· [%s] %s" % (r.get("bucket") or "?", t))
+        return "\n".join(out)
+    finally:
+        try: fcntl.flock(lk, fcntl.LOCK_UN); lk.close()
+        except Exception: pass
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--agent", default=os.environ.get("OPENCLAW_AGENT_ID") or os.environ.get("OC_AGENT") or "unknown")
-    ap.add_argument("--text", required=True)
+    ap.add_argument("--script", default="")
+    ap.add_argument("--text", default="")
     ap.add_argument("--level", default="normal")
     ap.add_argument("--target", default="")
+    ap.add_argument("--flush-due", action="store_true")
+    ap.add_argument("--limit", type=int, default=FLUSH_MAX_ITEMS)
     a = ap.parse_args()
+
+    if a.flush_due:
+        txt = flush_due(a.limit)
+        if txt:
+            print(txt)
+        return 0
+
+    base = (a.agent or "").strip() or "unknown"
+    script = (a.script or "").strip()
+    level = (a.level or "normal").strip()
+    # 2026-12-16：系统脚本按脚本名分桶，不再全部挤在 unknown 里互相触发静音
+    if base in ("unknown", ""):
+        bucket = "sys:" + (script or "other")
+    else:
+        bucket = base
+
+    if not a.text:
+        print("allow"); print("BUCKET=" + bucket); return 0
+
     now = time.time()
     d = load()
-    ag = d["agents"].setdefault(a.agent, {"events": [], "muted_until": 0, "day": "", "day_count": 0, "suppressed": 0})
+    ag = d["agents"].setdefault(bucket, {"events": [], "muted_until": 0, "day": "",
+                                         "day_count": 0, "suppressed": 0})
 
     today = time.strftime("%Y-%m-%d")
     if ag.get("day") != today:
         ag["day"] = today
         ag["day_count"] = 0
 
-    if ag.get("muted_until", 0) > now and a.level != "alert":
+    if ag.get("muted_until", 0) > now and level not in ("alert", "important"):
         ag["suppressed"] = ag.get("suppressed", 0) + 1
+        defer(bucket, level, "mute", a.text)
         save(d)
         print("mute")
+        print("BUCKET=" + bucket)
         print("静音中，剩余 %d 分钟" % int((ag["muted_until"] - now) / 60))
         return 0
 
     ev = [e for e in ag["events"] if now - e[0] < DEDUP_WINDOW]
-    fp = fingerprint(a.text)
-    for ts, f2 in ev:
-        if f2 == fp:
+    fp = fingerprint(a.text, strict=(level == "important"))
+    for e in ev:
+        if e[1] == fp:
             ag["events"] = ev
             ag["suppressed"] = ag.get("suppressed", 0) + 1
             save(d)
             print("dedup")
+            print("BUCKET=" + bucket)
             print("6 小时内同内容已发过，本次丢弃")
             return 0
 
-    short = [e for e in ev if now - e[0] < BURST_SHORT_W]
-    mid = [e for e in ev if now - e[0] < BURST_MID_W]
-    ev.append([now, fp])
+    # 全局 sys: 兜底（防海量小桶绕过）
+    if level == "normal":
+        hourly = 0
+        for k, v in d["agents"].items():
+            if k.startswith("sys:"):
+                hourly += sum(1 for e in v.get("events", []) if now - e[0] < 3600)
+        if hourly >= GLOBAL_SYS_HOURLY_CAP:
+            ag["suppressed"] = ag.get("suppressed", 0) + 1
+            defer(bucket, level, "global-sys-cap", a.text)
+            log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "global-sys-cap",
+                       "hourly": hourly, "sample": a.text[:200]})
+            save(d)
+            print("quota")
+            print("BUCKET=" + bucket)
+            print("系统脚本通知合计每小时已超 %d 条，本条进积压" % GLOBAL_SYS_HOURLY_CAP)
+            return 0
+
+    ev.append([now, fp, level])
     ag["events"] = ev
     ag["day_count"] = ag.get("day_count", 0) + 1
 
+    short = [e for e in ev if now - e[0] < BURST_SHORT_W]
+    mid = [e for e in ev if now - e[0] < BURST_MID_W]
+
     mute = None
-    if len(short) + 1 >= BURST_SHORT_N:
-        mute = "10 分钟内 %d 条" % (len(short) + 1)
-    elif len(mid) + 1 >= BURST_MID_N:
-        mute = "30 分钟内 %d 条" % (len(mid) + 1)
+    if len(short) >= BURST_SHORT_N:
+        mute = "10 分钟内 %d 条" % len(short)
+    elif len(mid) >= BURST_MID_N:
+        mute = "30 分钟内 %d 条" % len(mid)
 
-    # 2026-12-13 修：日配额超额不再算刷屏（不再静音、不再唤醒 main），
-    # 只降级为「静默丢弃 + 记录」，alert 级别永远放行。
-    if mute is None and ag["day_count"] > DAILY_CAP and a.level != "alert":
-        ag["suppressed"] = ag.get("suppressed", 0) + 1
-        log_burst({"at": time.strftime("%FT%T"), "agent": a.agent, "reason": "quota",
-                   "level": a.level, "day_count": ag["day_count"], "sample": a.text[:200]})
-        save(d)
-        print("quota")
-        print("当日第 %d 条超过上限 %d，静默丢弃（不静音、不唤醒）" % (ag["day_count"], DAILY_CAP))
-        return 0
-
-    if mute and a.level == "alert":
-        # 告警永不静音：只记录，照常投递
-        log_burst({"at": time.strftime("%FT%T"), "agent": a.agent, "reason": "alert-" + mute,
-                   "day_count": ag["day_count"], "sample": a.text[:200]})
+    if level == "alert":
+        if mute:
+            log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "alert-" + mute,
+                       "day_count": ag["day_count"], "sample": a.text[:200]})
         save(d)
         print("allow")
+        print("BUCKET=" + bucket)
         print("alert 级不受静音限制，已记录")
+        return 0
+
+    if level == "important":
+        imp_short = [e for e in ev if now - e[0] < BURST_SHORT_W and len(e) > 2 and e[2] == "important"]
+        if len(imp_short) <= IMPORTANT_BURST_N:
+            save(d)
+            print("allow")
+            print("BUCKET=" + bucket)
+            print("important 级放行（不静音、不占日配额）")
+            return 0
+        # 10 分钟 >6 条 important：照样按刷屏静音
+
+    if mute is None and ag["day_count"] > DAILY_CAP and level not in ("alert", "important"):
+        ag["suppressed"] = ag.get("suppressed", 0) + 1
+        defer(bucket, level, "quota", a.text)
+        log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "quota",
+                   "level": level, "day_count": ag["day_count"], "sample": a.text[:200]})
+        save(d)
+        print("quota")
+        print("BUCKET=" + bucket)
+        print("当日第 %d 条超过上限 %d，静默丢弃（不静音、不唤醒）" % (ag["day_count"], DAILY_CAP))
         return 0
 
     if mute:
         ag["muted_until"] = now + MUTE_SECONDS
-        log_burst({"at": time.strftime("%FT%T"), "agent": a.agent, "reason": mute,
+        ag["suppressed"] = ag.get("suppressed", 0) + 1
+        defer(bucket, level, "mute-trigger", a.text)
+        log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": mute,
                    "day_count": ag["day_count"], "sample": a.text[:200]})
         save(d)
         print("mute")
-        print("已静音 %s 60 分钟（%s）；本条放行作为最后一条" % (a.agent, mute))
-        print("NOTICE=【静音】%s 触发刷屏阈值（%s），已自动静音 60 分钟，本条是最后一条。果果会去查根因。" % (a.agent, mute))
+        print("BUCKET=" + bucket)
+        print("已静音 %s %d 分钟（%s）" % (bucket, MUTE_SECONDS // 60, mute))
+        print("NOTICE=【静音】%s 触发刷屏阈值（%s），已静音 %d 分钟；期间普通通知进积压稍后补发，重要通知照常放行。果果会去查根因。" % (bucket, mute, MUTE_SECONDS // 60))
         return 0
 
     save(d)
     print("allow")
+    print("BUCKET=" + bucket)
     return 0
 
 if __name__ == "__main__":

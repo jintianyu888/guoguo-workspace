@@ -8,7 +8,7 @@ cd "$W" || exit 3
 LOG=$W/state/work/component-nightly.log
 J=$W/state/work/component-status.json
 say(){ printf '%s %s\n' "$(date '+%F %H:%M:%S')" "$*" | tee -a "$LOG"; }
-notify(){ timeout 60 bash "$W/tools/notify.sh" "$1" >/dev/null 2>&1 || true; }
+notify(){ NOTIFY_IMPORTANT=1 timeout 60 bash "$W/tools/notify.sh" "$1" >/dev/null 2>&1 || true; }
 
 say "===== 组件检测/升级开始 ====="
 timeout 900 python3 "$W/tools/component-status.py" --apply >/dev/null 2>&1

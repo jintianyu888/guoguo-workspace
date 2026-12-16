@@ -15,36 +15,47 @@ fi
 TARGET="${NOTIFY_TARGET:-user:ou_74fec7bc81cc6ec6d2b4de1c0967923b}"
 # 2026-10-31: feishu open_id 按应用区分 -- maint 应用里主公是 ou_0086..., 主应用才是 ou_74fe...
 MAINT_TARGET="user:ou_008693513eb3b36f292fcfaa7a8b57b3"
-# ==== 通知去抖/限流闸门（2026-12-11 主公令：同一个管家别刷屏）====
-# 同一 agent 同内容 6h 内只发一次；10 分钟 3 条 / 30 分钟 6 条 / 当日 20 条触发静音 60 分钟。
-_G_AGENT="${OPENCLAW_AGENT_ID:-${OC_AGENT_ID:-${OC_AGENT:-}}}"
+# ==== 通知去抖/限流闸门（2026-12-11 立；2026-12-16 优化：分源分桶 + important 档放行 + 积压不丢）====
+# 桶：管家按 agent；系统脚本（agent 空/unknown）按 sys:<调用脚本名>，不再全挤 unknown 互相触发静音。
+_G_SRC=$(tr '\0' '\n' < "/proc/$PPID/cmdline" 2>/dev/null | awk '/\.(sh|py|pyw)$/{n=$0; sub(/.*\//,"",n); print n; exit}')
+_G_AGENT="${NOTIFY_AGENT:-${OPENCLAW_AGENT_ID:-${OC_AGENT_ID:-${OC_AGENT:-}}}}"
 if [ -z "$_G_AGENT" ]; then
   case "$PWD" in
     */workspace-*) _G_AGENT="$(basename "$PWD" | sed 's/^workspace-//')" ;;
     */openclaw-workspaces/*) _G_AGENT="$(basename "$PWD")" ;;
     */workspace) _G_AGENT="main" ;;
-    *) _G_AGENT="unknown" ;;
+    *) _G_AGENT="${NOTIFY_FROM:-}" ;;
   esac
 fi
-_G_LEVEL="normal"; [ "${NOTIFY_ALERT:-0}" = "1" ] && _G_LEVEL="alert"
-_G_OUT="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --agent "$_G_AGENT" --level "$_G_LEVEL" --text "$*" 2>/dev/null)"
+[ -z "$_G_AGENT" ] && _G_AGENT="unknown"
+# 级别：--alert/--p0 在闸门前就解析（修旧 bug：CLI --alert 曾被当 normal）；NOTIFY_IMPORTANT=1 → important（只认显式标记）
+_G_LEVEL="normal"
+for _ga in "$@"; do
+  case "$_ga" in --alert|--p0) NOTIFY_ALERT=1; _G_LEVEL="alert" ;; esac
+done
+[ "${NOTIFY_ALERT:-0}" = "1" ] && _G_LEVEL="alert"
+if [ "$_G_LEVEL" = "normal" ] && [ "${NOTIFY_IMPORTANT:-0}" = "1" ]; then _G_LEVEL="important"; fi
+_G_OUT="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --agent "$_G_AGENT" --script "$_G_SRC" --level "$_G_LEVEL" --text "$*" 2>/dev/null)"
 _G_ACTION="$(printf '%s\n' "$_G_OUT" | head -n1)"
+_G_BUCKET="$(printf '%s\n' "$_G_OUT" | sed -n 's/^BUCKET=//p' | head -n1)"
+[ -n "$_G_BUCKET" ] || _G_BUCKET="$_G_AGENT"
 if [ "$_G_ACTION" = "dedup" ]; then
   mkdir -p /home/j/.openclaw/workspace/state/alerts
-  printf '%s\t[dedup:%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+  printf '%s\t[dedup:%s] %s\n' "$(date '+%F %T')" "$_G_BUCKET" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
   exit 0
 fi
 if [ "$_G_ACTION" = "quota" ]; then
   mkdir -p /home/j/.openclaw/workspace/state/alerts
-  printf '%s\t[quota:%s/%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$_G_LEVEL" "$(printf '%s' "$*" | head -c 120)" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+  printf '%s\t[quota:%s/%s] %s\n' "$(date '+%F %T')" "$_G_BUCKET" "$_G_LEVEL" "$(printf '%s' "$*" | head -c 120)" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
   exit 0
 fi
 if [ "$_G_ACTION" = "mute" ]; then
   _G_NOTICE="$(printf '%s\n' "$_G_OUT" | sed -n 's/^NOTICE=//p')"
   mkdir -p /home/j/.openclaw/workspace/state/alerts
-  printf '%s\t[mute:%s] %s\n' "$(date '+%F %T')" "$_G_AGENT" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
-  # 把证据推给果果去处理根因（不打扰主公）
-  # 2026-12-12：同一条静音通告 30 分钟内只发一次，避免自己把自己刷屏
+  printf '%s\t[mute:%s] %s\n' "$(date '+%F %T')" "$_G_BUCKET" "$*" >> /home/j/.openclaw/workspace/state/alerts/dedup-suppressed.log
+  # 已在静音中（NOTICE 为空）：原文已进 deferred，直接退出
+  [ -z "$_G_NOTICE" ] && exit 0
+  # 把证据推给果果去处理根因（不打扰主公）；同一条静音通告 30 分钟内只发一次，避免自己把自己刷屏
   _SN=/home/j/.openclaw/workspace/state/alerts/spam-notice.last
   _now=$(date +%s); _last=$(cat "$_SN" 2>/dev/null || echo 0)
   if [ $((_now - _last)) -lt 1800 ]; then
@@ -54,7 +65,9 @@ if [ "$_G_ACTION" = "mute" ]; then
   mkdir -p /home/j/.openclaw/workspace/state/alerts; echo "$_now" > "$_SN"
   bash /home/j/.openclaw/workspace/tools/agent-msg.sh send main "【刷屏告警】${_G_NOTICE}
 最后一条内容：$(printf '%s' "$*" | head -c 300)" >/dev/null 2>&1 || true
-  [ -n "$_G_NOTICE" ] && set -- "$_G_NOTICE ｜ 原内容：$(printf '%s' "$*" | head -c 200)"
+  # 系统脚本桶静音不打扰主公（只落账 + 通知果果）
+  case "$_G_BUCKET" in sys:*) exit 0 ;; esac
+  set -- "$_G_NOTICE ｜ 原内容：$(printf '%s' "$*" | head -c 200)"
 fi
 # ==== 闸门结束 ====
 
@@ -144,6 +157,13 @@ send_via_webhook_alert(){
 }
 
 MSG="$*"
+# 2026-12-16：静音/限额期被吞的积压（满 10 分钟）顺带补发，不丢有用信息
+if [ "${NOTIFY_DIGEST:-0}" != "1" ] && [ -n "${MSG:-}" ] && [ "${NOTIFY_NOFLUSH:-0}" != "1" ]; then
+  _G_FLUSH="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --flush-due --limit 3 2>/dev/null)"
+  [ -n "$_G_FLUSH" ] && MSG="$_G_FLUSH
+
+$MSG"
+fi
 
 # ── 2026-11-01 主公令：每条告警/通报必须写明「出处」与「归属管家」──
 # 注意：NOTIFY_OWNER 是脚本内部投递开关(0/1)，勿复用；这里用 NOTIFY_FROM / NOTIFY_BELONG
@@ -252,12 +272,12 @@ enqueue() {
   local ts f
   ts=$(date '+%Y%m%d-%H%M%S')-$$
   f="$QDIR/$ts.json"
-  python3 - "$f" "${NOTIFY_ALERT:-0}" "$TARGET" "$MSG" <<'PY' || return 1
+  python3 - "$f" "${NOTIFY_ALERT:-0}" "$TARGET" "$MSG" "${_G_AGENT:-unknown}" <<'PY' || return 1
 import json,sys,datetime
-f,alert,target,msg=sys.argv[1:5]
+f,alert,target,msg,agent=sys.argv[1:6]
 json.dump({"ts":datetime.datetime.now().isoformat(timespec="seconds"),
            "alert":1 if str(alert)=="1" else 0,
-           "target":target,"message":msg},open(f,"w",encoding="utf-8"),ensure_ascii=False)
+           "target":target,"message":msg,"agent":agent},open(f,"w",encoding="utf-8"),ensure_ascii=False)
 PY
   return 0
 }
