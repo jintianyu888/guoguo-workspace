@@ -30,6 +30,35 @@ def read_freeze(p):
     return d
 
 
+def apt_index_stamp():
+    """apt 索引最近一次更新时间（真实“新鲜度”，不是调用时刻）"""
+    for p in ("/var/lib/apt/periodic/update-stamp", "/var/lib/apt/lists"):
+        try:
+            return time.strftime("%F %T", time.localtime(os.path.getmtime(p)))
+        except Exception:
+            pass
+    return "未采集"
+
+
+def stable_md(md):
+    """去掉随时间变化的行，用于判断报告内容是否真的变了（避免每次重生成都推送）"""
+    return "\n".join(l for l in md.splitlines() if not l.startswith("- 生成时间："))
+
+
+def apt_live():
+    """实时复核 apt 可升级（2026-12-16：apt-daily-upgrade 06:40 才跑，清晨快照会过时）"""
+    try:
+        r = subprocess.run("apt list --upgradable 2>/dev/null", shell=True,
+                           capture_output=True, text=True, timeout=60, env=ENV)
+        if r.returncode != 0:
+            return None
+        lines = [l for l in (r.stdout or "").splitlines() if "/" in l and "upgradable" in l]
+        sec = [l.split("/")[0] for l in lines if "-security" in l]
+        return {"upgradable": len(lines), "security": sec, "checked_at": time.strftime("%F %T")}
+    except Exception:
+        return None
+
+
 def applied_records():
     out = []
     try:
@@ -118,7 +147,16 @@ def main():
         pass
     npm = ((cstat.get("applied") or {}).get("npm") or [])
     yt = (cstat.get("applied") or {}).get("ytdlp")
-    apt = cstat.get("apt") or {}
+    apt_snap = cstat.get("apt") or {}
+    apt_rt = apt_live()
+    apt = apt_rt or apt_snap
+    idx_ts = apt_index_stamp()
+    if apt_rt:
+        apt_basis = "实时复核 %s（apt 索引 %s）" % (apt_rt["checked_at"], idx_ts)
+        apt_tag = ""
+    else:
+        apt_basis = "快照（采集 %s；实时复核失败，apt 索引 %s）" % (cstat.get("at") or "未标注", idx_ts)
+        apt_tag = "（快照）"
 
     total = len(items)
     good = sum(1 for i in items if i["verdict"] == "合格")
@@ -126,6 +164,8 @@ def main():
 
     L = []
     L.append("# 升级报告 · %s" % day)
+    L.append("")
+    L.append("- 生成时间：%s｜apt 状态：%s" % (time.strftime("%F %T"), apt_basis))
     L.append("")
     L.append("**结论：%s**（批次 %d 个，合格 %d，不合格 %d；npm 包升级 %d 个，yt-dlp %s）"
              % ("全部合格" if bad == 0 and total > 0 else ("存在不合格，已按快照回滚" if bad else "本日无批次升级"),
@@ -158,7 +198,7 @@ def main():
     L.append("")
     L.append("## 三、未做/待批")
     sec = apt.get("security") or []
-    L.append("- apt：可升级 %s 项，其中安全 %d 项%s" % (apt.get("upgradable", "未采集"), len(sec), ("（需 sudo 口令：" + ", ".join(sec[:6]) + "…）") if sec else ""))
+    L.append("- apt：可升级 %s 项，其中安全 %d 项%s（%s）" % (apt.get("upgradable", "未采集"), len(sec), ("（需 sudo 口令：" + ", ".join(sec[:6]) + "…）") if sec else "", "实时复核" if apt_rt else "快照/实时复核失败"))
     L.append("- openclaw 本体：走每天 08:00 窗口（正式版 + 备份完整性 + 体检 FAIL 0，失败自动回滚）")
     L.append("- ollama：成对升级，需先验 rocm 配套包，不自动")
     pend = []
@@ -188,15 +228,17 @@ def main():
         prev_md = ""
     open(out, "w", encoding="utf-8").write(md)
     open(os.path.join(W, "state/work/upgrade-report-latest.md"), "w", encoding="utf-8").write(md)
-    with open(LEDGER, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"at": time.strftime("%F %T"), "date": day, "batches": total,
-                            "ok": good, "bad": bad, "file": out}, ensure_ascii=False) + "\n")
+    content_changed = stable_md(md) != stable_md(prev_md)
+    if content_changed:
+        with open(LEDGER, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%F %T"), "date": day, "batches": total,
+                                "ok": good, "bad": bad, "file": out}, ensure_ascii=False) + "\n")
 
-    if a.push and md != prev_md:
+    if a.push and content_changed:
         # 2026-12-16：内容没变不再重复推（原先 pkg-upgrade-nightly + component-nightly 一天推两次）：
         # 推送带 NOTIFY_IMPORTANT=1，静音闸门 important 档放行，不再被系统桶静音吞掉
-        short = "【升级报告 %s】批次 %d（合格 %d）｜npm %d｜yt-dlp %s\n%s" % (
-            day, total, good, len(npm), "更新" if (yt or {}).get("ok") else "无变化", out)
+        short = "【升级报告 %s】批次 %d（合格 %d）｜apt 待升级 %s%s｜npm %d｜yt-dlp %s\n%s" % (
+            day, total, good, apt.get("upgradable", "?"), apt_tag, len(npm), "更新" if (yt or {}).get("ok") else "无变化", out)
         env2 = dict(ENV, NOTIFY_IMPORTANT="1", NOTIFY_AGENT="upgrade-report")
         subprocess.run(["bash", os.path.join(W, "tools/notify.sh"), short], env=env2, timeout=90)
 

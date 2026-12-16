@@ -33,3 +33,5 @@ out = {
 json.dump(out, open(sys.argv[3], "w"), ensure_ascii=False, indent=1)
 print(json.dumps(out, ensure_ascii=False))
 PY
+# 2026-12-16：顺手重生成升级报告（apt 实时复核）。apt-daily-upgrade 06:40 才跑，04:17 生成的报告会过时；内容有变才推送
+timeout 90 python3 "$W/tools/upgrade-report.py" --push >/dev/null 2>&1 || true
