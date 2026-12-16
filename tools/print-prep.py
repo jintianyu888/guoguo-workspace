@@ -39,16 +39,23 @@ def ps_string(data: bytes) -> str:
     return s.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
 
 def render_ps(im, w_pt, h_pt):
-    """一张满页：JPEG 数据以 ASCII85 内嵌，DCTDecode 解出后铺满 w_pt×h_pt"""
+    """一张满页：JPEG 数据以 ASCII85 经 currentfile 流式喂给 DCTDecode（2026-12-16 根治）
+    旧写法把整页 a85 塞进一个 PS 字符串字面量：超过 65535 字节即被解释器判 limitcheck / 出空白页。
+    流式读取没有这个上限（PS Level 2 标准写法）。"""
     buf = io.BytesIO()
     im.save(buf, 'JPEG', quality=88)
     raw = buf.getvalue()
     w, h = im.size
-    hdr = ('<< /ImageType 1 /Width %d /Height %d /ImageMatrix [%d 0 0 %d 0 %d] '
-           '/BitsPerComponent 8 /Decode [0 1 0 1 0 1] /Length %d >>'
-           % (w, h, w, -h, h, len(raw)))
-    stream = '(%s~>) /ASCII85Decode filter /DCTDecode filter' % ps_string(raw)
-    return "%s\n%s\n%.0f %.0f image\nshowpage\n" % (hdr, stream, w_pt, h_pt)
+    a85 = base64.a85encode(raw).decode('ascii')
+    if '~' in a85:
+        raise ValueError('a85 data contains ~ (would end the stream early)')
+    lines = "\n".join(a85[k:k+100] for k in range(0, len(a85), 100))
+    head = ('gsave\n%.2f %.2f scale\n/DeviceRGB setcolorspace\n'
+            '<< /ImageType 1 /Width %d /Height %d /BitsPerComponent 8 /Decode [0 1 0 1 0 1]\n'
+            '   /ImageMatrix [%d 0 0 %d 0 %d] /DataSource currentfile /ASCII85Decode filter /DCTDecode filter >>\n'
+            'image\n' % (w_pt, h_pt, w, h, w, -h, h))
+    return head + lines + "\n~>\ngrestore\nshowpage\n"
+
 
 def make_ps(pages, paper, duplex=None):
     W, H = PT[paper]
@@ -78,7 +85,8 @@ def main():
     if a.ps:
         # 2026-12-16 实测（print 管家）：纯文字稿走 --ps 会出白纸 / 'ps error: limitcheck'；
         # 文字稿请改走 txt2pdf → tools/print-score.sh --dpi 400（二值 PDF + IPP）。
-        sys.stderr.write('WARN: --ps 对纯文字 PDF 已知白纸/limitcheck（2026-12-16），文字稿请用 txt2pdf→print-score.sh --dpi 400\n')
+        sys.stderr.write('NOTE: --ps 已改 currentfile 流式（2026-12-16 修 limitcheck 根因）；纯文字稿仍首选 txt2pdf→print-score.sh --dpi 400\n')
+        sys.stderr.write('WARN: --ps 旧写法（字符串字面量>65535字节）曾出白纸/limitcheck（2026-12-16 #180/#181）；已修，但文字稿仍请用 print-score.sh --dpi 400\n')
         psout = out + '.ps'
         data = make_ps(pages, paper, a.duplex)
         with open(psout, 'wb') as f:

@@ -49,7 +49,7 @@ def gpu_ok(base, probe):
     if not probe:
         return False, None
     try:
-        post(base, "/api/generate", {"model": probe, "prompt": "hi", "stream": False,
+        post(base, {"model": probe, "prompt": "hi", "stream": False,
                                      "options": {"num_predict": 1}, "keep_alive": "30s"})
         for m in get(base, "/api/ps").get("models", []):
             if (m.get("size_vram") or 0) > 0:

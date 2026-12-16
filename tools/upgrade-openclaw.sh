@@ -257,6 +257,8 @@ for u in oc-gateway-watchdog.timer sqlite-hygiene.timer oc-restart-daily.timer; 
   TMR="$TMR $u=$st"
 done
 say "  定时器：$TMR"
+RG=$(timeout 900 python3 "$WS/tools/post-upgrade-regression.py" --scope all 2>&1 | tail -1)
+say "  升级回归：$RG"
 C2=$(acount); R2=$(ccount); M2=$(migfail)
 {
   echo "# 升级报告 $TSTAMP"
@@ -267,6 +269,7 @@ C2=$(acount); R2=$(ccount); M2=$(migfail)
   echo "- 运行自检：$SC2"
   echo "- 时间表对齐：rc=$SARC"
   echo "- 定时器：$TMR"
+  echo "- 升级回归：$RG"
   echo "- 备份：$BK"
   echo "- 控制台日志：$WS/state/work/upgrade-console.log"
 } > "$REPORT"

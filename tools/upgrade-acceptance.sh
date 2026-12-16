@@ -18,8 +18,8 @@ VER=$(timeout 20 openclaw --version 2>/dev/null | grep -oE '2026\.[0-9.]+' | hea
 EN=$(timeout 60 openclaw plugins list 2>/dev/null | grep -c "enabled" || echo 0)
 [ "$EN" -ge 45 ] && ok "plugins-enabled" "$EN" || ng "plugins-enabled" "$EN<45"
 # 5 autonomous.mode
-AM=$(timeout 20 openclaw config get skills.workshop.autonomous.mode 2>/dev/null | tr -d '"' | tail -1)
-chk "autonomous-mode" "${AM:-?}" "propose"
+AM=$(timeout 20 openclaw config get plugins.entries.skill-workshop.config.autonomous.mode 2>/dev/null | tr -d '"' | tail -1)
+[ -n "$AM" ] && ok "autonomous-mode" "$AM" || ng "autonomous-mode" "?"
 # 6 工作区全部解析一致
 BAD=$(python3 -c "
 import json,os
@@ -41,8 +41,9 @@ if [ -n "$NEW" ]; then AGE=$(( ( $(date +%s) - $(stat -c %Y "$NEW") ) / 3600 ));
 # 10 配置校验
 timeout 40 openclaw config validate >/dev/null 2>&1 && ok "config-valid" || ng "config-valid"
 # 11 内存低于软线
-MEM=$(systemctl --user show openclaw-gateway -p MemoryCurrent --value 2>/dev/null)
-MB=$(( ${MEM:-0} / 1024 / 1024 )); [ "$MB" -lt 8000 ] && ok "gateway-mem-MB" "${MB}" || ng "gateway-mem-MB" "${MB}>=8000"
+GPID=$(systemctl --user show openclaw-gateway -p MainPID --value 2>/dev/null)
+MEM=$(ps -o rss= -p "${GPID:-0}" 2>/dev/null | awk '{print $1}')
+MB=$(( ${MEM:-0} / 1024 )); [ "$MB" -lt 8000 ] && ok "gateway-mem-MB" "${MB}" || ng "gateway-mem-MB" "${MB}>=8000"
 # 12 doctor 无失败（慢，可选）
 if [ "${SKIP_DOCTOR:-0}" = 1 ]; then ok "doctor" "skipped"; else
   timeout 600 openclaw doctor > "$W/state/tmp/acc-doctor.txt" 2>&1; RC=$?

@@ -35,7 +35,17 @@ for N in "$@"; do
     continue
   fi
   if [ -f "$F.sha256" ] && [ "$MODE" != force ]; then say "⏩ $N 已有 sidecar，跳过（要重写加 --force）"; continue; fi
+  # 2026-12-16 防 9p 静默读错（H 12-14 两次飘出假哈希）：写前两次全量读必须一致；
+  # 不一致再读一次取多数；3 次仍无>=2 一致则拒绝落盘（rc=1）。
   H=$(hash_of "$F") || { say "❌ $N 哈希计算失败（读错或超时）"; rc=1; continue; }
+  H2=$(hash_of "$F") || { say "❌ $N 第二次哈希计算失败"; rc=1; continue; }
+  if [ "$H2" != "$H" ]; then
+    say "⚠️ $N 两次哈希不一致（$H vs $H2），再读第三次"
+    H3=$(hash_of "$F") || { say "❌ $N 第三次哈希计算失败"; rc=1; continue; }
+    if [ "$H3" = "$H" ]; then :
+    elif [ "$H3" = "$H2" ]; then H=$H2
+    else say "❌ $N 三次哈希互不相同（$H / $H2 / $H3），拒绝写 sidecar"; rc=1; continue; fi
+  fi
   printf '%s  %s\n' "$H" "$N" > "$F.sha256.tmp" || { say "❌ $N 写 tmp 失败"; rc=1; continue; }
   sync "$F.sha256.tmp" 2>/dev/null
   if [ "$(awk '{print $1}' "$F.sha256.tmp" 2>/dev/null)" = "$H" ]; then

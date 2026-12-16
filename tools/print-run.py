@@ -66,6 +66,24 @@ def main():
         print("用法: print-run.py [选项] -- <送印命令...>", file=sys.stderr)
         return 2
 
+    # 0) 链条变化 + PS 文件预检（2026-12-16 主公令：链条变了要先知道、先自测）
+    _guard = os.path.join(HERE, "print-chain-guard.py")
+    if os.path.exists(_guard):
+        try:
+            g0 = call([sys.executable, _guard, "check", "--quiet"], timeout=60)
+            if g0.returncode == 8:
+                print("· " + (g0.stdout or "").strip().replace("\n", "\n  "))
+                log("CHAIN_CHANGED " + (g0.stdout or "").strip().replace("\n", " | "))
+            for _arg in cmd:
+                if _arg.lower().endswith(".ps") and os.path.exists(_arg):
+                    g1 = call([sys.executable, _guard, "file", _arg], timeout=60)
+                    if g1.returncode != 0:
+                        print("✗ PS 文件预检不通过，已停止送印：\n" + (g1.stdout or g1.stderr).strip(), flush=True)
+                        log("BLOCKED_PS_PREFLIGHT " + _arg)
+                        return 3
+        except Exception as _e:  # noqa: BLE001
+            print("· 链条守护异常（忽略，继续）:", _e)
+
     # 1) 开印前自检
     st = status_json(a.paper)
     if not isinstance(st, dict):
