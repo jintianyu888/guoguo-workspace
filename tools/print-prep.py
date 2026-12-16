@@ -6,7 +6,7 @@
 v4c：JPEG 内嵌 PS（ASCII85+DCTDecode，纯 stdlib+PIL），图片输入零依赖；
      PDF 输入需 pypdfium2（系统 python3 暂无 → 此类输入会明确报错，勿静默）。
 """
-import argparse, base64, io, os
+import argparse, base64, io, os, sys
 from PIL import Image, ImageFilter
 
 PAPERS = {'a4': (210.0, 297.0), 'a3': (297.0, 420.0)}
@@ -76,6 +76,9 @@ def main():
     for p in load_pages(src):
         t, d = prep(p, w_mm, h_mm); pages.append(t); dpis.append(d)
     if a.ps:
+        # 2026-12-16 实测（print 管家）：纯文字稿走 --ps 会出白纸 / 'ps error: limitcheck'；
+        # 文字稿请改走 txt2pdf → tools/print-score.sh --dpi 400（二值 PDF + IPP）。
+        sys.stderr.write('WARN: --ps 对纯文字 PDF 已知白纸/limitcheck（2026-12-16），文字稿请用 txt2pdf→print-score.sh --dpi 400\n')
         psout = out + '.ps'
         data = make_ps(pages, paper, a.duplex)
         with open(psout, 'wb') as f:

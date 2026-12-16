@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-16 16:51:37",
+ "generated_at": "2026-12-16 17:51:53",
  "domains": {
   "服务": {
    "level": "ok",
@@ -24,9 +24,9 @@ window.__GV={
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥104.84",
+   "headline": "deepseek ¥102.91",
    "details": [
-    "deepseek 可用 104.84",
+    "deepseek 可用 102.91",
     "快照 0.1 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
@@ -38,11 +38,11 @@ window.__GV={
    "level": "ok",
    "headline": "最紧 E 82%",
    "details": [
-    "根盘 用 40%（余 601431316 KB）",
-    "D 用 54%（余 304561104 KB）",
+    "根盘 用 40%（余 601402376 KB）",
+    "D 用 54%（余 304556984 KB）",
     "E 用 82%（余 707135256 KB）",
     "H 用 78%（余 889833860 KB）",
-    "NAS 用 72%（余 1593148948 KB）",
+    "NAS 用 72%（余 1593148944 KB）",
     "最新归档 2026-12-16T01-02-17.928+08（0.6 天前）"
    ],
    "source": "df+归档 mtime",
@@ -53,9 +53,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 0.8 小时前",
+    "NVR 日扫 日志 1.8 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 4.5 小时前",
+    "新闻 日志 5.5 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
