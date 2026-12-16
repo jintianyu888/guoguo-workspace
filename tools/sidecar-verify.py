@@ -58,6 +58,19 @@ def drop_cache(fd):
     except Exception:
         pass
 
+_RETRY = [0]
+
+def _bread(f, n, retries=4):
+    last = None
+    for a in range(retries):
+        try:
+            return f.read(n)
+        except OSError as e:
+            last = e
+            _RETRY[0] += 1
+            time.sleep(2 + 3 * a)
+    raise last
+
 def read_forward(path, bs):
     st = os.stat(path)
     size = st.st_size
@@ -71,13 +84,17 @@ def read_forward(path, bs):
             h = hashlib.sha256()
             left = min(bs, size - i * bs)
             while left > 0:
-                buf = f.read(min(BIG, left))
+                buf = _bread(f, min(BIG, left))
                 if not buf:
                     raise IOError("short read at block %d" % i)
                 h.update(buf)
                 full.update(buf)
                 left -= len(buf)
             blocks.append(h.hexdigest())
+            try:
+                os.posix_fadvise(f.fileno(), i * bs, min(bs, size - i * bs), os.POSIX_FADV_DONTNEED)
+            except Exception:
+                pass
         drop_cache(f.fileno())
     finally:
         try:
@@ -99,12 +116,16 @@ def read_blocks(path, idxs, bs):
             h = hashlib.sha256()
             left = min(bs, size - i * bs)
             while left > 0:
-                buf = f.read(min(BIG, left))
+                buf = _bread(f, min(BIG, left))
                 if not buf:
                     raise IOError("short read at block %d" % i)
                 h.update(buf)
                 left -= len(buf)
             out[i] = h.hexdigest()
+            try:
+                os.posix_fadvise(f.fileno(), i * bs, min(bs, size - i * bs), os.POSIX_FADV_DONTNEED)
+            except Exception:
+                pass
     finally:
         f.close()
     return out
