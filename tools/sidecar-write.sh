@@ -35,16 +35,28 @@ for N in "$@"; do
     continue
   fi
   if [ -f "$F.sha256" ] && [ "$MODE" != force ]; then say "⏩ $N 已有 sidecar，跳过（要重写加 --force）"; continue; fi
-  # 2026-12-16 防 9p 静默读错（H 12-14 两次飘出假哈希）：写前两次全量读必须一致；
-  # 不一致再读一次取多数；3 次仍无>=2 一致则拒绝落盘（rc=1）。
+  # 2026-12-16 防 9p 静默读错（H 12-14 两次飘出假哈希）：两次全量读一致还不行，
+  # 还要与「别处已落盘的 sidecar」真值比对；无参照则读第三次取二选一多数；
+  # 任何互不一致 → 拒绝落盘（rc=1）。双审：qwen4/glm 均要求「不能只靠双读一致」。
   H=$(hash_of "$F") || { say "❌ $N 哈希计算失败（读错或超时）"; rc=1; continue; }
   H2=$(hash_of "$F") || { say "❌ $N 第二次哈希计算失败"; rc=1; continue; }
+  REF=""
+  for rd in /mnt/x/openclaw-backups /mnt/d/openclaw-backups /mnt/e/openclaw-backups /mnt/h/openclaw-backups /mnt/nas/archive/jinyu/openclaw-archives; do
+    [ "$rd" = "$DIR" ] && continue
+    [ -f "$rd/$N.sha256" ] && { r=$(awk '{print $1}' "$rd/$N.sha256" 2>/dev/null); [ -n "$r" ] && REF="$r" && break; }
+  done
   if [ "$H2" != "$H" ]; then
     say "⚠️ $N 两次哈希不一致（$H vs $H2），再读第三次"
     H3=$(hash_of "$F") || { say "❌ $N 第三次哈希计算失败"; rc=1; continue; }
     if [ "$H3" = "$H" ]; then :
     elif [ "$H3" = "$H2" ]; then H=$H2
     else say "❌ $N 三次哈希互不相同（$H / $H2 / $H3），拒绝写 sidecar"; rc=1; continue; fi
+  elif [ -n "$REF" ] && [ "$REF" != "$H" ]; then
+    say "⚠️ $N 两次读到 $H 但与别处 sidecar $REF 不符，再读第三次"
+    H3=$(hash_of "$F") || { say "❌ $N 第三次哈希计算失败"; rc=1; continue; }
+    if [ "$H3" = "$REF" ]; then H=$REF
+    elif [ "$H3" = "$H" ]; then say "⚠️ $N 第三读同 $H（仍不等别处真值 $REF），拒写"; rc=1; continue
+    else say "❌ $N 三读($H/$H3)与参照 $REF 均不一致，拒绝写 sidecar"; rc=1; continue; fi
   fi
   printf '%s  %s\n' "$H" "$N" > "$F.sha256.tmp" || { say "❌ $N 写 tmp 失败"; rc=1; continue; }
   sync "$F.sha256.tmp" 2>/dev/null
