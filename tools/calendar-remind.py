@@ -14,7 +14,7 @@
   python3 tools/calendar-remind.py --dry-run
   python3 tools/calendar-remind.py --now "2026-12-14 20:05" --dry-run
 """
-import argparse, datetime as dt, json, os, re, subprocess, sys
+import argparse, datetime as dt, json, os, re, subprocess, sys, urllib.parse, urllib.request
 
 W = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CALCTL = os.path.join(W, "tools", "calctl.py")
@@ -123,6 +123,122 @@ def day_label(d):
     return "%d-%02d-%02d 周%s" % (d.year, d.month, d.day, WD[d.weekday()])
 
 
+_WEATHER_CACHE = {}
+_WZH = {"Clear": "晴", "Sunny": "晴", "Partly cloudy": "多云", "Partly Cloudy": "多云",
+        "Cloudy": "多云", "Overcast": "阴", "Mist": "薄雾", "Fog": "雾",
+        "Smoky haze": "烟霾", "Haze": "霾", "Light snow": "小雪", "Moderate snow": "中雪",
+        "Heavy snow": "大雪", "Light rain": "小雨", "Patchy rain nearby": "局部零星小雨",
+        "Light drizzle": "毛毛雨", "Moderate rain": "中雨", "Light freezing rain": "冻毛毛雨"}
+
+
+def wdesc(s):
+    s = (s or "").strip()
+    return _WZH.get(s, s)
+
+
+def weather_day(city, date):
+    key = (city, date.isoformat())
+    if key in _WEATHER_CACHE:
+        return _WEATHER_CACHE[key]
+    res = None
+    try:
+        url = "https://wttr.in/%s?format=j1&lang=zh" % urllib.parse.quote(city)
+        req = urllib.request.Request(url, headers={"User-Agent": "curl/8"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            d = json.loads(resp.read().decode("utf-8", "replace"))
+        for w in d.get("weather", []):
+            if w.get("date") == date.isoformat():
+                res = w
+                break
+    except Exception:
+        res = None
+    _WEATHER_CACHE[key] = res
+    return res
+
+
+def dest_city(e):
+    place = e.get("place") or ""
+    if "→" not in place:
+        return None
+    right = place.split("→")[-1].split("（")[0].strip()
+    right = re.sub(r"(站|机场|火车站)$", "", right)
+    if len(right) > 2 and right[-1] in "北南东西":
+        right = right[:-1]
+    return right or None
+
+
+def weather_lines(items, today):
+    out = []
+    w = weather_day("大连", today)
+    if w:
+        out.append("🌤 天气｜大连：%s，%s~%s℃" % (
+            wdesc((w.get("hourly") or [{}])[0].get("weatherDesc", [{}])[0].get("value", "—")),
+            w.get("mintempC", "?"), w.get("maxtempC", "?")))
+    seen = set()
+    for _, start, e in items:
+        dest = dest_city(e)
+        if not dest or dest in seen or dest == "大连":
+            continue
+        seen.add(dest)
+        end = parse_end(e) or start
+        w = weather_day(dest, end.date())
+        if not w:
+            continue
+        hh = end.hour
+        best = None
+        for h in w.get("hourly", []):
+            try:
+                t = int(h.get("time", "0")) // 100
+            except Exception:
+                continue
+            if best is None or abs(t - hh) < abs(best[0] - hh):
+                best = (t, h)
+        if best:
+            h = best[1]
+            desc = wdesc((h.get("weatherDesc") or [{}])[0].get("value", "—"))
+            hm = end.strftime("%H:%M")
+            try:
+                fl = int(h.get("FeelsLikeC", "0"))
+            except Exception:
+                fl = 0
+            try:
+                cr = int(h.get("chanceofrain", "0"))
+            except Exception:
+                cr = 0
+            adv = ""
+            if fl <= -10:
+                adv = "，很冷注意保暖"
+            elif cr >= 50:
+                adv = "，降水概率高记得带伞"
+            out.append("🌤 目的地｜%s（%s 落地）：%s，%s~%s℃，体感 %s℃，降水 %s%%%s" % (
+                dest, hm, desc, w.get("mintempC", "?"), w.get("maxtempC", "?"),
+                h.get("FeelsLikeC", "?"), h.get("chanceofrain", "?"), adv))
+        else:
+            out.append("🌤 目的地｜%s（%s）：%s~%s℃" % (
+                dest, end.strftime("%m-%d"), w.get("mintempC", "?"), w.get("maxtempC", "?")))
+    return out
+
+
+DEFAULT_TIPS = {
+    "travel": "带身份证；提前 30–45 分钟到站，核对车次、车厢和检票口",
+    "checkup": "带医保卡/身份证、既往检查报告和正在吃的药清单；确认是否需空腹",
+    "appointment": "带身份证件、预约凭证和既往资料；提前 10–15 分钟到",
+}
+
+
+def conflict_warnings(items):
+    out = []
+    for i in range(len(items)):
+        s1 = items[i][1]
+        e1 = parse_end(items[i][2]) or s1
+        for j in range(i + 1, len(items)):
+            s2 = items[j][1]
+            e2 = parse_end(items[j][2]) or s2
+            if s1 < e2 and s2 < e1:
+                out.append("⚠️ 时间冲突：%s 与 %s 重叠" % (items[i][2]["title"], items[j][2]["title"]))
+    return out
+
+
 def event_line(now, e, start):
     end = parse_end(e) or start
     rng = start.strftime("%H:%M")
@@ -136,7 +252,24 @@ def event_line(now, e, start):
         st = "已结束"
     who = ("👤 " + e["owner"]) if e.get("owner") else ""
     place = (" ｜ 📍 " + e["place"]) if e.get("place") else ""
-    return "📌 %s ｜ %s（%s）\n   %s%s" % (rng, e["title"], st, who, place)
+    out = "📌 %s ｜ %s（%s）\n   %s%s" % (rng, e["title"], st, who, place)
+    extras = []
+    for part in (e.get("source_ref") or "").split(";"):
+        p = part.strip()
+        if not p or p.startswith("remind=") or p.startswith("prep=") or p in ("飞书截图", "飞书") or p.startswith("每周") or p.startswith("每月"):
+            continue
+        if re.fullmatch(r"[a-z0-9-]+", p):
+            continue
+        extras.append(p)
+    if extras:
+        out += "\n   🔎 " + "；".join(extras)
+    m = re.search(r"(?:^|;)prep=([^;]+)", e.get("source_ref") or "")
+    prep = [x.strip() for x in m.group(1).split("|") if x.strip()] if m else []
+    if prep:
+        out += "\n   💡 " + "；".join(prep)
+    elif e.get("kind") in DEFAULT_TIPS:
+        out += "\n   💡 " + DEFAULT_TIPS[e["kind"]]
+    return out
 
 
 def main():
@@ -169,7 +302,8 @@ def main():
             continue
         if delta in days and delta > 0:
             fire_at = dt.datetime.combine(today, EVE_AT)
-            if now >= fire_at:
+            mkey = "%s:D%d:%s" % (e["id"], delta, start.date().isoformat())
+            if now >= fire_at and mkey not in sent:
                 due_multi.append((e, delta, start))
 
     today_items.sort(key=lambda x: x[0])
@@ -196,6 +330,13 @@ def main():
         for _, start, e in slot_due:
             lines.append(event_line(now, e, start))
             lines.append("━━━━━━━━━━━━━━")
+        cw = conflict_warnings(slot_due)
+        if cw:
+            lines.extend(cw)
+        wl = weather_lines(slot_due, today)
+        if wl:
+            lines.extend(wl)
+            lines.append("━━━━━━━━━━━━━━")
         if slot == "中":
             todo = [x for x in slot_due if now <= (parse_end(x[2]) or x[1])]
             lines.append("⏰ 还有 %d 项待办，别错过时间。" % len(todo) if todo else "✅ 上午的安排都已完成。")
@@ -208,6 +349,8 @@ def main():
                     hm = start.strftime("%H:%M")
                     who = (" ｜ " + e["owner"]) if e.get("owner") else ""
                     lines.append("· %s %s%s ｜ %s" % (day_label(start.date())[5:], hm, who, e["title"]))
+                if tomorrow_items and tomorrow_items[0][0].hour < 7:
+                    lines.append("🌙 明早 %s 就要出发，今晚备好证件和行李、早点休息。" % tomorrow_items[0][0].strftime("%H:%M"))
         else:
             lines.append("⏰ 现在 %s，请提前安排，别错过。" % now.strftime("%H:%M"))
         messages.append("\n".join(lines))
@@ -234,6 +377,7 @@ def main():
     # 2026-12-15 主公令：日程提醒从日程管家(calendar)账号发，不再借维护管家通道
     _env = dict(os.environ)
     _env.setdefault("NOTIFY_IMPORTANT", "1")  # 2026-12-17 主公令：日程提醒固定 important，不被静音/限额吞
+    _env.setdefault("NOTIFY_NOFLUSH", "1")    # 2026-12-17 主公令：日程提醒不夹带别人的积压补发
     _env.setdefault("NOTIFY_ACCOUNT", "calendar")
     _env.setdefault("NOTIFY_TARGET", "user:ou_3e52ae42b909ed837f04328ea592fe54")
     _env.setdefault("NOTIFY_FROM", "calendar")

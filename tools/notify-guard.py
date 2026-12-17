@@ -38,15 +38,26 @@ DEDUP_WINDOW = 6 * 3600          # 同指纹 6 小时
 BURST_SHORT_N, BURST_SHORT_W = 3, 600    # 10 分钟 3 条
 BURST_MID_N, BURST_MID_W = 6, 1800       # 30 分钟 6 条
 MUTE_SECONDS = 3600
-DAILY_CAP = 20
+DAILY_CAP = 40
 IMPORTANT_BURST_N = 6            # important 10 分钟 >6 条只记日志（2026-12-17：不再因多条日程提醒就静音）
 IMPORTANT_HARD_N = 20            # important 10 分钟 >20 条才算滥用，硬熔断
 GLOBAL_SYS_HOURLY_CAP = 60       # 全部 sys: 桶合计每小时上限
 FLUSH_MIN_AGE = 600              # 积压满 10 分钟才补发
-FLUSH_MAX_ITEMS = 3
-FLUSH_MAX_CHARS = 120
+FLUSH_MAX_ITEMS = 5
+FLUSH_MAX_CHARS = 260
 DEFER_MAX_TEXT = 4000
 COMPACT_AT = 1_000_000
+CAPS = os.path.join(BASE, "caps.json")
+
+def daily_cap(bucket):
+    """按桶日配额（state/notify/caps.json，缺省 DAILY_CAP）；非法值一律回退默认。"""
+    try:
+        v = json.load(open(CAPS, encoding="utf-8")).get(bucket)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1 or v > 200:
+            return DAILY_CAP
+        return v
+    except Exception:
+        return DAILY_CAP
 
 def _lock():
     os.makedirs(BASE, exist_ok=True)
@@ -98,21 +109,104 @@ def defer(bucket, level, reason, text):
         try: fcntl.flock(lk, fcntl.LOCK_UN); lk.close()
         except Exception: pass
 
-def flush_due(limit=FLUSH_MAX_ITEMS):
-    """取 >=FLUSH_MIN_AGE 的积压（按写入顺序取前 limit 条）拼摘要；只推进游标。"""
+def _bucket_key(bucket):
+    nm = re.sub(r"[^A-Za-z0-9_.-]", "_", bucket or "unknown")[:24]
+    return nm + "-" + hashlib.sha1((bucket or "unknown").encode("utf-8")).hexdigest()[:8]
+
+
+def _rid(r):
+    raw = "%s|%s|%s" % (r.get("at", 0), r.get("bucket", ""), r.get("text", ""))
+    return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()[:20]
+
+
+def _consumed_path(bucket):
+    return os.path.join(BASE, "deferred.consumed." + _bucket_key(bucket) + ".json")
+
+
+def _save_json_atomic(p, obj):
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+        f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, p)
+
+
+def _format_flush(bucket, picked):
+    if bucket is None:
+        head = "📦 积压补发｜静音/限额期间有 %d 条未即时送达（原文见 state/notify/deferred.jsonl）" % len(picked)
+    else:
+        head = "📦 积压补发｜[%s] 静音/限额期间有 %d 条未即时送达（原文见 state/notify/deferred.jsonl）" % (bucket, len(picked))
+    out = [head]
+    for r in picked:
+        t = " ".join(str(r.get("text") or "").split())
+        cap = 300 if r.get("level") == "important" else FLUSH_MAX_CHARS
+        if len(t) > cap:
+            t = t[:cap] + "…"
+        ts = str(r.get("ts") or "")[5:16]
+        out.append("· [%s][%s] %s" % (ts or "?", r.get("bucket") or "?", t))
+    return "\n".join(out)
+
+
+def flush_due(limit=FLUSH_MAX_ITEMS, bucket=None):
+    """取 >=FLUSH_MIN_AGE 的积压拼摘要。
+    bucket=None  → 旧全局游标行为（兼容旧调用）；
+    bucket 给定 → 只取同桶，按行指纹「已消费集合」防重（不靠行号，压紧/并发不漂移）。"""
     if not os.path.exists(DEFERRED):
         return ""
     lk = _lock()
     try:
+        with open(DEFERRED, "rb") as f:
+            data = f.read()
+        now = time.time()
+        rows = []
+        for raw in data.split(b"\n"):
+            if not raw.strip():
+                continue
+            try:
+                rows.append(json.loads(raw.decode("utf-8", "replace")))
+            except Exception:
+                continue
+        if bucket is not None:
+            if not bucket:
+                return ""   # 显式传了空桶：绝不回退全局补发（防跨桶复现）
+            cp = _consumed_path(bucket)
+            present = set(_rid(r) for r in rows)
+            try:
+                consumed = set(json.load(open(cp, encoding="utf-8")))
+            except FileNotFoundError:
+                # 新桶首次：把当前已有行全记为已消费，不倾泻历史积压
+                _save_json_atomic(cp, sorted(present))
+                return ""
+            except Exception:
+                consumed = set()
+            cset = consumed & present
+            picked = []
+            for r in rows:
+                if (r.get("bucket") or "") != bucket:
+                    continue
+                rid = _rid(r)
+                if rid in cset:
+                    continue
+                if now - float(r.get("at", 0)) < FLUSH_MIN_AGE:
+                    break
+                picked.append((rid, r))
+                if len(picked) >= max(1, limit):
+                    break
+            if not picked:
+                return ""
+            cset |= set(rid for rid, _ in picked)
+            if len(cset) > 20000:
+                cset = set(sorted(cset)[-20000:])
+            _save_json_atomic(cp, sorted(cset))
+            return _format_flush(bucket, [r for _, r in picked])
+
+        # ---- legacy：全局游标（仅无 --bucket 的旧调用走这里）----
         try:
             off = int(open(OFFSET).read().strip() or "0")
         except Exception:
             off = 0
-        with open(DEFERRED, "rb") as f:
-            data = f.read()
         if off > len(data):
             off = 0
-        now = time.time()
         pos = off
         picked = []
         while pos < len(data) and len(picked) < max(1, limit):
@@ -123,7 +217,7 @@ def flush_due(limit=FLUSH_MAX_ITEMS):
             try:
                 r = json.loads(raw.decode("utf-8", "replace"))
             except Exception:
-                pos = nl + 1   # 坏行跳过（记入已消费）
+                pos = nl + 1
                 continue
             if now - float(r.get("at", 0)) < FLUSH_MIN_AGE:
                 break
@@ -144,18 +238,11 @@ def flush_due(limit=FLUSH_MAX_ITEMS):
             f.write(str(pos))
             f.flush()
         os.replace(tmp, OFFSET)
-        out = ["📦 积压补发｜静音/限额期间有 %d 条未即时送达（原文见 state/notify/deferred.jsonl）" % len(picked)]
-        for r in picked:
-            t = " ".join(str(r.get("text") or "").split())
-            cap = 300 if r.get("level") == "important" else FLUSH_MAX_CHARS
-            if len(t) > cap:
-                t = t[:cap] + "…"
-            ts = str(r.get("ts") or "")[5:16]
-            out.append("· [%s][%s] %s" % (ts or "?", r.get("bucket") or "?", t))
-        return "\n".join(out)
+        return _format_flush(None, picked)
     finally:
         try: fcntl.flock(lk, fcntl.LOCK_UN); lk.close()
         except Exception: pass
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -165,11 +252,12 @@ def main():
     ap.add_argument("--level", default="normal")
     ap.add_argument("--target", default="")
     ap.add_argument("--flush-due", action="store_true")
+    ap.add_argument("--bucket", default=None)
     ap.add_argument("--limit", type=int, default=FLUSH_MAX_ITEMS)
     a = ap.parse_args()
 
     if a.flush_due:
-        txt = flush_due(a.limit)
+        txt = flush_due(a.limit, a.bucket)
         if txt:
             print(txt)
         return 0
@@ -287,7 +375,8 @@ def main():
         print("important 级放行（不静音、不占日配额）")
         return 0
 
-    if mute is None and ag["day_count"] > DAILY_CAP and level not in ("alert", "important"):
+    cap = daily_cap(bucket)
+    if mute is None and ag["day_count"] > cap and level not in ("alert", "important"):
         ag["suppressed"] = ag.get("suppressed", 0) + 1
         defer(bucket, level, "quota", a.text)
         log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "quota",
@@ -295,7 +384,7 @@ def main():
         save(d)
         print("quota")
         print("BUCKET=" + bucket)
-        print("当日第 %d 条超过上限 %d，静默丢弃（不静音、不唤醒）" % (ag["day_count"], DAILY_CAP))
+        print("当日第 %d 条超过上限 %d，静默丢弃（不静音、不唤醒）" % (ag["day_count"], cap))
         return 0
 
     if mute:

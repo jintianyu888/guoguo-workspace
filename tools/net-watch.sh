@@ -13,7 +13,7 @@ notify(){
 }
 probe(){
   [ "${NETWATCH_FORCE_DOWN:-0}" = "1" ] && return 1
-  timeout 6 curl -s -o /dev/null --max-time 5 "$1"
+  timeout 6 curl -s -o /dev/null --max-time 5 --noproxy "*" "$1"
 }
 
 online=0; detail=""

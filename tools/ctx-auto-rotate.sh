@@ -72,7 +72,7 @@ if [ "$ALL" = "1" ]; then
   fi
   [ -n "$SKIP" ] && MSG="$MSG 活跃中先跳过：$SKIP（等夜间统一轮换）。"
   echo "$MSG"
-  timeout 60 bash "$W/tools/notify.sh" "$MSG" >/dev/null 2>&1 || true
+  echo "$(date '+%F %T') $MSG" >> "$W/state/work/ctx-auto-rotate.log"
   exit 0
 fi
 

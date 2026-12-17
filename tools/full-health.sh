@@ -3,6 +3,7 @@
 # 用法：bash tools/full-health.sh [--fast|--deep]   默认 deep
 # 输出：state/reports/full-health-<ts>.md + .json；rc=0 无 FAIL，rc=1 有 FAIL
 set -u
+export PATH="/home/j/.npm-global/bin:/home/j/.openclaw/tmp/agent-cli:$PATH"
 W=/home/j/.openclaw/workspace
 cd "$W" || exit 2
 MODE=${1:-deep}
@@ -17,7 +18,9 @@ warn(){ Wn=$((Wn+1)); BODY="$BODY- WARN $1\n"; }
 bad(){ F=$((F+1)); BODY="$BODY- FAIL $1\n"; }
 allowed(){ [ -f "$ALLOW" ] && grep -qxF "$1" "$ALLOW"; }
 
-VER=$(timeout 20 openclaw --version 2>/dev/null | tail -1)
+OC=$(command -v openclaw 2>/dev/null || true)
+[ -n "$OC" ] || OC=/home/j/.npm-global/bin/openclaw
+VER=$(timeout 20 "$OC" --version 2>/dev/null | tail -1)
 if [ -n "$VER" ]; then ok "版本 $VER"; else bad "取不到版本"; fi
 
 H=$(curl -s -o /dev/null -m 10 -w '%{http_code}' http://127.0.0.1:18789/health 2>/dev/null)
@@ -35,7 +38,7 @@ if [ -z "$FAILED" ]; then ok "无失败单元"; else
   done
 fi
 
-CRON=$(timeout 40 openclaw cron list 2>/dev/null)
+CRON=$(timeout 40 "$OC" cron list 2>/dev/null)
 if [ -n "$CRON" ]; then
   N=$(printf '%s\n' "$CRON" | grep -cE '^[0-9a-f]{8}-')
   E=$(printf '%s\n' "$CRON" | grep -c 'error')

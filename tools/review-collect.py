@@ -80,14 +80,14 @@ def main():
             json.dump(loop, open(loop_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
             head = "【对审卡住】%s 投放 %d 小时 0 票" % (loop.get("topic"), int(age_h))
             tail = "inbox 是被动目录，不会自己叫醒管家；请用 sessions_send 催办或降级为自审"
-            subprocess.run(["bash", NOTIFY, head + chr(10) + tail], timeout=60)
+            subprocess.run(["bash", NOTIFY, "--important", head + chr(10) + tail], timeout=60)
         if got:
             reports.append((loop.get("topic"), state, got))
     if reports:
         msg = "【对审结果】" + datetime.datetime.now().strftime("%m-%d %H:%M")
         for topic, state, got in reports:
             msg += "\n· " + topic + " → " + state + "\n  " + "；".join(k + "=" + v for k, v in got.items())
-        subprocess.run(["bash", NOTIFY, msg], timeout=60)
+        subprocess.run(["bash", NOTIFY, "--important", msg], timeout=60)
         print(msg)
     print("collected:", changed)
 

@@ -478,7 +478,7 @@ def main():
             except Exception:
                 _before = 0
             try:
-                _r = subprocess.run(["bash", f"{WS}/tools/notify.sh", _msg], timeout=90)
+                _r = subprocess.run(["bash", f"{WS}/tools/notify.sh", "--important", _msg], timeout=90)
                 try:
                     _after = os.path.getsize(_faillog) if os.path.exists(_faillog) else 0
                 except Exception:

@@ -101,6 +101,8 @@ if [ "${1:-}" = "--alert" ]; then NOTIFY_ALERT=1; shift; fi
 # 2026-11-18 主公令：分级。--p0/--alert=立即推；--digest=P1 进队列 21:00 汇总；默认=普通通告
 if [ "${1:-}" = "--p0" ]; then NOTIFY_ALERT=1; shift; fi
 if [ "${1:-}" = "--digest" ]; then NOTIFY_DIGEST=1; shift; fi
+# 2026-12-17: 显式重要档（来源自己声明，不做文本猜测）
+if [ "${1:-}" = "--important" ]; then NOTIFY_IMPORTANT=1; shift; fi
 # 2026-10-31 主公令：所有「通告」默认交给维护管家（account=maint）；--to-owner 可强制回主公
 NOTIFY_OWNER=0
 if [ "${1:-}" = "--to-owner" ]; then NOTIFY_OWNER=1; shift; fi
@@ -159,7 +161,7 @@ send_via_webhook_alert(){
 MSG="$*"
 # 2026-12-16：静音/限额期被吞的积压（满 10 分钟）顺带补发，不丢有用信息
 if [ "${NOTIFY_DIGEST:-0}" != "1" ] && [ -n "${MSG:-}" ] && [ "${NOTIFY_NOFLUSH:-0}" != "1" ]; then
-  _G_FLUSH="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --flush-due --limit 10 2>/dev/null)"
+  _G_FLUSH="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --flush-due --bucket "$_G_BUCKET" --limit 10 2>/dev/null)"
   [ -n "$_G_FLUSH" ] && MSG="$_G_FLUSH
 
 $MSG"

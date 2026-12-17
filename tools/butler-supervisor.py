@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """butler-supervisor.py —— 果果自动监督五大管家（零 token，systemd 定时跑）
 判定四类异常并只在有异常时推送：
- 1 空转：6 小时内既无 cron 回执、也无工作区文件变化（08:00-22:00 生效）
+ 1 空转：26 小时内既无 cron 回执、也无工作区文件变化（08:00-22:00 生效；管家以每日自审为节律，6h 会把正常夜间判成空转）
  2 自审缺/败：当天自审 cron 无 ok 回执
  3 计划缺：自审文件缺 PLAN| 机器块
  4 无证据完成：tasks 里 agent=该管家 且 status=done 但 verify 为空
@@ -18,7 +18,7 @@ BUTLERS = [("maint","维护管家","/home/j/openclaw-workspaces/maint"),
            ("model","模型管家","/home/j/.openclaw/workspace-model"),
            ("work","干活管家","/home/j/openclaw-workspaces/work"),
            ("sheet-music","Hermess","/home/j/openclaw-workspaces/sheet-music")]
-IDLE_HOURS = 6
+IDLE_HOURS = 26
 PLAN_GRACE = "2026-11-08"  # 机器块机制 11-07 13:58 才上线，11-08 起才考核
 
 os.makedirs(STATE, exist_ok=True)
@@ -74,7 +74,7 @@ def plan_block_ok(agent, base):
 def push(msg):
     # 2026-11-08 20:40：监督消息属异常才响，走告警 webhook 线（普通 maint 线 20:00/20:20 连续发送失败）；
     # 截断 900 字避免超长 400。
-    subprocess.run(["bash", os.path.join(WS, "tools/notify.sh"), "--digest", str(msg)[:900]],
+    subprocess.run(["bash", os.path.join(WS, "tools/notify.sh"), "--important", str(msg)[:900]],
                    capture_output=True, text=True, timeout=60)
 
 finds = []

@@ -147,7 +147,7 @@ def main():
         msg = txt % ('、'.join(sorted(set(v for _, v, _ in breach))), days,
                      '、'.join('%s %s %.0f%%' % (v, b, 100 * s) for b, v, s in breach), LIMIT * 100)
         try:
-            subprocess.run(['bash', WS + '/tools/notify.sh', '--digest', msg], timeout=90)
+            subprocess.run(['bash', WS + '/tools/notify.sh', '--important', msg], timeout=90)
         except Exception as e:
             print('notify failed:', e)
     return 2 if breach else 0

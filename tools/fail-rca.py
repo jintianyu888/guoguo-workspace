@@ -114,7 +114,7 @@ def cmd_close_orphans(a):
 
 def cmd_list(a):
     for r in load_recs():
-        print("%s  %-28s %-10s %s" % (r["ts"], r["job"][:28], r["status"], r["cause"][:50]))
+        print("%s  %-28s %-10s %s" % (r.get("ts") or "", str(r.get("job") or "")[:28], r.get("status") or "", str(r.get("cause") or "")[:50]))
     return 0
 
 ap = argparse.ArgumentParser()

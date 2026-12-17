@@ -22,7 +22,7 @@ PY
 # 2026-11-08 修 2：改回新闻管家自己的应用投递。
 # 之前失败是 99992361（open_id 跨应用）——因为用的是主应用 open_id；
 # 新闻管家应用里主公的 open_id 是 ou_b8174cab…（取自 agent:news 的会话键），已验证可发。
-NOTIFY_ACCOUNT=news NOTIFY_TARGET=user:ou_b8174cabf878472334b478da0a133277 \
+NOTIFY_ACCOUNT=news NOTIFY_AGENT=news-brief NOTIFY_TARGET=user:ou_b8174cabf878472334b478da0a133277 \
   bash "$W/tools/notify.sh" "$(cat "$OUT")" >> "$LOG" 2>&1
 RC=$?
 echo "推送 rc=$RC" >> "$LOG"

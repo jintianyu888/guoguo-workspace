@@ -124,7 +124,8 @@ def main():
         txt = "📋 管家交付验收 " + today.strftime("%m-%d") + "\n" + "\n".join(summary)
         if bad:
             txt += "\n⚠️ 有 %d 家不合格，详见 %s" % (bad, out)
-        subprocess.run(["bash", os.path.join(WS, "tools/notify.sh"), txt], timeout=90)
+        _args = ["bash", os.path.join(WS, "tools/notify.sh")] + (["--important"] if bad else []) + [txt]
+        subprocess.run(_args, timeout=90)
     return 0
 
 if __name__ == "__main__":
