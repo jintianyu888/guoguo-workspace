@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # douyin-fetch.sh <抖音链接或视频页URL> <输出.mp4>
-# 真浏览器(非无头)+CDP 监听网络 → 截真实媒体流 → curl 下载 → ffmpeg 合成。
-# 每次用【全新 profile + 干净重启】，避免抓到残留旧页面的流。
+# 主路（2026-12-17 起）：iesdouyin 分享页 _ROUTER_DATA 解析 → 取 play_addr → curl 下载（不依赖浏览器）
+# 兜底：真浏览器(非无头)+CDP 监听网络 → 截真实媒体流 → curl 下载 → ffmpeg 合成。
+#       （仅在 ies 主路失败时启用；每次用【全新 profile + 干净重启】）
 set -o pipefail
 W=/home/j/.openclaw/workspace
 export LD_LIBRARY_PATH="$HOME/.local/chromelibs/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"
@@ -13,6 +14,13 @@ COOKIE="$HOME/.config/cooking-cookies/douyin.txt"
 URL="$1"; OUT="$2"
 if [ -z "$URL" ] || [ -z "$OUT" ]; then echo "用法: douyin-fetch.sh <url> <out.mp4>"; exit 1; fi
 UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0 Safari/537.36'
+
+# 0) 主路：iesdouyin 分享页 _ROUTER_DATA（不依赖浏览器；2026-12-17 果果确认）
+if python3 "$W/tools/douyin-ies.py" "$URL" "$OUT"; then
+  echo "✅ 完成(ies 主路): $OUT ($(du -h "$OUT" | cut -f1))"
+  exit 0
+fi
+echo "⚠️ ies 主路失败 → 转 CDP 兜底"
 
 # 1) 干净重启：杀掉旧的 9333 实例 + 全新 profile
 pkill -f "remote-debugging-port=9333" 2>/dev/null

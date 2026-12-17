@@ -5,6 +5,7 @@ set -uo pipefail
 URL="${1:?url}"
 OUT="${2:-}"
 TEXTMODE=0; [ "${3:-}" = "--text" ] && TEXTMODE=1
+bash /home/j/.openclaw/workspace/tools/vpn-ensure.sh || { echo "vpn unavailable (慢头云未在跑/连不上)"; exit 5; }
 source /home/j/.openclaw/workspace/tools/proxy-env.sh
 [ -z "$OUT" ] && OUT="/tmp/fetch-$(date +%s).html"
 code=$(curl -sSL --compressed --max-time 45 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' -o "$OUT" -w '%{http_code}' "$URL")

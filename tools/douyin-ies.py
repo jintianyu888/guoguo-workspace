@@ -11,16 +11,17 @@ UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
 
 def curl(url, out, timeout=60):
     """curl -sL 下载到 out，返回 (final_url, http_code)"""
-    w = subprocess.run(
+    p = subprocess.run(
         ["curl", "-sL", "--max-time", str(timeout), "-A", UA,
          "-e", "https://www.douyin.com/", "-o", out,
          "-w", "%{http_code} %{url_effective}", url],
         capture_output=True, text=True
-    ).stdout.strip()
+    )
+    w = (p.stdout or "").strip()
     parts = w.split(" ", 1)
     code = int(parts[0]) if parts and parts[0].isdigit() else 0
     final = parts[1] if len(parts) > 1 else ""
-    return final, code
+    return final, code, p.returncode
 
 
 def extract_router_json(html):
@@ -116,7 +117,7 @@ def main():
 
     tmp = tempfile.mktemp(suffix=".html")
     try:
-        final, code = curl(src, tmp, 30)
+        final, code, _ = curl(src, tmp, 30)
         html = open(tmp, "r", encoding="utf-8", errors="ignore").read()
         m = re.search(r"/(?:video|note)/(\d{10,20})", final) or re.search(r"/(?:video|note)/(\d{10,20})", html[:300000])
         aweme_id = m.group(1) if m else (src if re.fullmatch(r"\d{15,20}", src) else None)
@@ -125,7 +126,7 @@ def main():
             if not aweme_id:
                 print("❌ 解析不到 aweme id (final=%s)" % final, file=sys.stderr)
                 return 3
-            final, code = curl("https://www.iesdouyin.com/share/video/%s/" % aweme_id, tmp, 30)
+            final, code, _ = curl("https://www.iesdouyin.com/share/video/%s/" % aweme_id, tmp, 30)
             html = open(tmp, "r", encoding="utf-8", errors="ignore").read()
     finally:
         try:
@@ -150,15 +151,16 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     err = ""
     for u in urls:
-        _, code = curl(u, out, 120)
-        if looks_mp4(out):
+        _, code, rc = curl(u, out, 180)
+        # rc=0 才算真正下完（28=超时/截断，必拒）
+        if rc == 0 and code == 200 and looks_mp4(out):
             print(json.dumps({
                 "ok": True, "file": out, "bytes": os.path.getsize(out),
                 "desc": desc[:80], "author": author,
                 "duration_ms": dur, "http": code, "src": u.split("?")[0],
             }, ensure_ascii=False))
             return 0
-        err = "http=%s size=%s" % (code, os.path.getsize(out) if os.path.exists(out) else 0)
+        err = "rc=%s http=%s size=%s" % (rc, code, os.path.getsize(out) if os.path.exists(out) else 0)
     print("❌ 候选地址均下载失败: %s" % err, file=sys.stderr)
     return 6
 
