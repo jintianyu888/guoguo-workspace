@@ -13,6 +13,7 @@ import json, os, re, subprocess, sys, time, hashlib
 WS = os.path.expanduser("~/.openclaw/workspace")
 OUT = os.path.join(WS, "state/work/proactive")
 SEEN = os.path.join(OUT, "seen.json")
+TASKMAP_NOTE = "主动巡检待办（自动建单）"
 os.makedirs(OUT, exist_ok=True)
 NOW = time.time()
 DAY = time.strftime("%Y-%m-%d")
@@ -142,6 +143,31 @@ rc, out, _ = run("cd %s && python3 tools/stuck-watch.py --quiet 2>/dev/null | he
 if rc not in (0, 99) and out:
     findings.append(("L2", "stuck:" + DAY, "有任务卡住", out[:300], "按不卡住机制处理"))
 
+# ---------- 4b. 规矩稽核红项 ----------
+rl = load(os.path.join(WS, "state/work/rules-latest.json"), {})
+bad_rows = [x for x in (rl.get("rows") or []) if not x.get("ok")]
+if bad_rows:
+    ids = ",".join(x.get("id", "?") for x in bad_rows)
+    findings.append(("L2", "rules:" + ids[:80], "规矩稽核违规 %d 条" % len(bad_rows),
+                     ids[:200], "逐条按 rules.json 修法清零"))
+
+# ---------- 4c. 建议台账 P0 未处置 ----------
+p0_ids = []
+try:
+    with open(os.path.join(WS, "state/approvals/proposals.jsonl")) as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            if r.get("status") == "new" and r.get("lvl") == "P0":
+                p0_ids.append(r.get("id", "?"))
+except Exception:
+    pass
+if p0_ids:
+    findings.append(("L2", "props:p0", "建议台账 P0 未处置 %d 条" % len(p0_ids),
+                     ",".join(p0_ids[:20]), "转任务逐条处理并更新台账"))
+
 # ---------- 去重 ----------
 seen = load(SEEN, {})
 fresh = []
@@ -171,12 +197,44 @@ if not healed and not fresh:
     lines.append("无新问题。")
 open(os.path.join(OUT, "latest.md"), "w").write("\n".join(lines) + "\n")
 
-# 有新 L2/L3 → 推 main 自己处理（不打扰主公）
+# 把新的 L2/L3 落成任务账本里的待办，让自派工真的能接手（2026-12-17 修）
 l2 = [f for f in fresh if f["level"] in ("L2", "L3")]
+task_no = None
+if l2:
+    try:
+        def _run(args, timeout=30):
+            return subprocess.run(args, cwd=WS, capture_output=True, text=True, timeout=timeout)
+        p = _run(["python3", "tools/tasks-db.py", "list", "--all"])
+        rows = []
+        for line in (p.stdout or "").splitlines():
+            m = re.match(r"^#(\d+)\s+\[([^\]]+)\]\s+\S+\s+(.*)$", line)
+            if m:
+                rows.append((int(m.group(1)), m.group(2).strip(), m.group(3)))
+        open_nos = [n for n, st, _ in rows if st in ("pending", "open", "in_progress")]
+        existing = next((n for n, st, title in rows if st in ("pending", "open", "in_progress") and title.startswith(TASKMAP_NOTE)), None)
+        if existing:
+            task_no = existing
+            brief = " | ".join("%s:%s" % (f["key"], f["title"]) for f in l2[:6])
+            _run(["python3", "tools/tasks-db.py", "set", str(existing), "note=主动巡检查到：" + brief[:300]])
+        elif len(open_nos) < 6:
+            no = (max(n for n, _, _ in rows) + 1) if rows else 1
+            brief = " | ".join("%s:%s" % (f["key"], f["title"]) for f in l2[:6])
+            verify = "复跑 tools/proactive-scan.py 与 tools/rules-check.py，无对应 key"
+            p = _run(["python3", "tools/tasks-db.py", "add", str(no), TASKMAP_NOTE,
+                      "status=pending", "kind=fix", "grp=main", "prio=2",
+                      "verify=" + verify, "note=" + brief[:300]], timeout=40)
+            if p.returncode == 0:
+                task_no = no
+                _run(["python3", "tools/tasks-db.py", "set", str(no),
+                      "due_plan=" + time.strftime("%Y-%m-%d %H:%M"), "eta_min=30"])
+    except Exception as e:
+        print("task create failed:", str(e)[:120])
+
+# 有新 L2/L3 → 推 main 自己处理（不打扰主公）
 if l2:
     body = "【主动巡检】%d 项新发现\n" % len(l2) + "\n".join("- [%s] %s｜%s" % (f["level"], f["title"], f["detail"][:120]) for f in l2[:8])
     with open("/tmp/proactive-msg.txt", "w") as f:
         f.write(body)
     run("cd %s && bash tools/agent-msg.sh send main --no-wake \"$(cat /tmp/proactive-msg.txt)\"" % WS, 60)
 
-print(json.dumps({"healed": len(healed), "fresh": len(fresh), "l2": len(l2)}, ensure_ascii=False))
+print(json.dumps({"healed": len(healed), "fresh": len(fresh), "l2": len(l2), "task": task_no}, ensure_ascii=False))

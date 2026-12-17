@@ -7,7 +7,12 @@ W=/home/j/.openclaw/workspace
 KW="${1:-}"; AG="${SKILL_GATE_AGENT:-${OPENCLAW_AGENT_ID:-unknown}}"
 shift 2>/dev/null || true
 while [ $# -gt 0 ]; do case "$1" in --agent) AG="$2"; shift 2;; *) shift;; esac; done
-[ -z "$KW" ] && { echo "usage: bash tools/skill-gate.sh \"<关键词>\" [--agent id]"; exit 2; }
+if [ "$KW" = "--last" ]; then
+  _LF="$W/state/skills/lastkw-$AG.txt"
+  [ -s "$_LF" ] || { echo "无关键词文件：$_LF（先写一行关键词）"; exit 2; }
+  KW=$(head -1 "$_LF" | tr -d '\r\n')
+fi
+[ -z "$KW" ] && { echo "usage: bash tools/skill-gate.sh \"<关键词>\" [--agent id]（或 --last --agent id 读 state/skills/lastkw-<id>.txt）"; exit 2; }
 TS=$(date +%Y%m%d-%H%M%S)
 DIR=$W/state/skills/lookups; mkdir -p "$DIR"
 

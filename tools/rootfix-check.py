@@ -26,7 +26,7 @@ for f in files:
     recur += 1
     m = re.search(r"(\d{8})", os.path.basename(f))
     stamp = m.group(1) if m else "00000000"
-    if "根除" not in t:
+    if not re.search(r"(根除|(?<!未)根治)[^\n]{0,16}(?:方案|[：:])", t):
         if stamp >= ENFORCE_FROM:
             viol.append(os.path.basename(f))
         else:

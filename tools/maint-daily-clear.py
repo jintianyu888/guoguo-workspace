@@ -60,8 +60,12 @@ def main():
             print("FAIL 今天还没有 maintenance 日清清单：%s" % OUT)
             return 1
         body = open(OUT, encoding="utf-8").read()
-        if "待审" in body:
-            print("FAIL 清单里还有「待审」未给结论：%s" % OUT)
+        unresolved = [l for l in body.splitlines()
+                      if l.strip().startswith("- [ ]")
+                      or ("待审：" in l and "结论：" not in l)
+                      or "结论：待审" in l]
+        if unresolved:
+            print("FAIL 清单里还有 %d 条未给结论：%s" % (len(unresolved), OUT))
             return 1
         print("OK 今日维护日清已做：%s" % OUT)
         return 0

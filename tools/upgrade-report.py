@@ -247,5 +247,9 @@ def main():
 
 
 if __name__ == "__main__":
+    import subprocess
+    _av = sys.argv[1:]
+    if any(x == "--check" or x == "--from" or x == "--to" for x in _av):
+        sys.exit(subprocess.call([sys.executable, os.path.join(W, "tools", "upgrade-oc-report.py")] + _av))
     sys.exit(main())
 

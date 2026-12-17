@@ -13,11 +13,20 @@ def is_heavy(name, body, avg):
     return avg >= 300 and any(k in (name + body) for k in HEAVY_NAMES)
 
 def main():
-    out = subprocess.run(['openclaw','cron','list','--json'], capture_output=True, text=True, timeout=120).stdout
-    d = json.loads(out); js = d.get('jobs') or d
+    import shutil
+    cli = shutil.which('openclaw') or '/home/j/.npm-global/bin/openclaw'
+    out = subprocess.run([cli,'cron','list','--json'], capture_output=True, text=True, timeout=120).stdout
+    try:
+        d = json.loads(out)
+    except Exception as e:
+        print('R22 取 cron 列表失败：%s' % str(e)[:80]); return 1
+    js = (d.get('jobs') if isinstance(d, dict) else d) or []
+    if not isinstance(js, list):
+        print('R22 cron 列表格式异常'); return 1
     con = sqlite3.connect(os.path.join(W,'state/ledger/jobs.db'))
     bad = []
     for j in js:
+        if not isinstance(j, dict): continue
         if not j.get('enabled'): continue
         sched = (j.get('schedule') or {}).get('expr','')
         if not sched: continue

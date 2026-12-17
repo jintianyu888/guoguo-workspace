@@ -130,7 +130,17 @@ def check_a(recs):
     except Exception:
         log("  SKIP A 服务未启动（版本与库已核）")
         return ok
-    good, name = gpu_ok(A_BASE, os.environ.get("OLLAMA_A_PROBE", "ornith-1.5:9b"))
+    probe = os.environ.get("OLLAMA_A_PROBE")
+    if not probe:
+        probe = "ornith-1.5:9b"
+        try:
+            names = [m.get("name") for m in get(A_BASE, "/api/tags", 5).get("models", [])]
+            if probe not in names:
+                nonemb = [n for n in names if n and "embed" not in n]
+                probe = "qwen2.5:7b-instruct" if "qwen2.5:7b-instruct" in names else (nonemb[0] if nonemb else None)
+        except Exception:
+            pass
+    good, name = gpu_ok(A_BASE, probe)
     if good:
         log(f"  OK A GPU 生效（{name} size_vram>0）")
     else:
