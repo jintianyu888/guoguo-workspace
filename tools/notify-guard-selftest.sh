@@ -74,5 +74,50 @@ print('yes' if 'upgrade-report' in d['agents'] else 'no')
 PY
 )" "yes"
 
+
+# T7 2026-12-17：日程管家消息按来源自动 important（静音中也放行；普通文本含关键词不升级）
+reset
+python3 - "$T/guard.json" <<'PY'
+import json,sys,time
+json.dump({"agents":{"calendar":{"events":[],"muted_until":time.time()+3600,"day":time.strftime("%Y-%m-%d"),"day_count":30,"suppressed":0}}},open(sys.argv[1],"w"))
+PY
+o=$(first "$($G --agent calendar --text '日程提醒：09:00 美签面签资料' 2>/dev/null)")
+ck "T7a-calendar-auto-important" "$o" "allow"
+ck "T7b-calendar-level" "$(python3 - "$T/guard.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); ev=d['agents']['calendar']['events']
+print(ev[-1][2] if ev and len(ev[-1])>2 else 'no')
+PY
+)" "important"
+n8=0
+for i in 1 2 3 4 5 6 7 8; do
+  r=$(first "$($G --agent calendar --text "日程提醒第${i}条：事项${i}" 2>/dev/null)")
+  [ "$r" = "allow" ] && n8=$((n8+1))
+done
+ck "T7c-8-important-all-allow" "$n8" "8"
+o=$(first "$($G --agent main --text '普通通知里提一句 日程提醒 不该升级' 2>/dev/null)")
+ck "T7d-no-text-upgrade-allow" "$o" "allow"
+ck "T7e-main-still-normal" "$(python3 - "$T/guard.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); ev=d['agents']['main']['events']
+print(ev[-1][2] if ev and len(ev[-1])>2 else 'no')
+PY
+)" "normal"
+
+# T8 2026-12-17：静默窗队列聚合补发（普通 5 条→1 条摘要，dry 不删队列）
+reset
+TQ="$T/q"; mkdir -p "$TQ"
+for i in 1 2 3 4 5; do
+  python3 - "$TQ/20261217-04000$i.json" "$i" <<'PY'
+import json,sys
+f,i=sys.argv[1],sys.argv[2]
+json.dump({"ts":"2026-12-17T04:00:0"+i,"alert":0,"target":"user:testtarget","message":"队列消息 "+i+" 号","agent":"main","account":"maint"},open(f,"w",encoding="utf-8"),ensure_ascii=False)
+PY
+done
+out=$(NOTIFY_QUEUE_DIR="$TQ" NOTIFY_GUARD_DIR="$T" bash /home/j/.openclaw/workspace/tools/notify-flush.sh --dry-run 2>&1)
+ck "T8a-one-digest" "$(printf '%s' "$out" | grep -c '静默窗补发')" "1"
+ck "T8b-all5-in-digest" "$(printf '%s' "$out" | grep -o '队列消息' | wc -l)" "5"
+ck "T8c-dry-keeps-queue" "$(ls "$TQ"/*.json 2>/dev/null | wc -l)" "5"
+
 echo "RESULT pass=$PASS fail=$FAIL"
 [ "$FAIL" = "0" ]

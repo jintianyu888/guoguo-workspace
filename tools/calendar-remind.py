@@ -233,6 +233,7 @@ def main():
 
     # 2026-12-15 主公令：日程提醒从日程管家(calendar)账号发，不再借维护管家通道
     _env = dict(os.environ)
+    _env.setdefault("NOTIFY_IMPORTANT", "1")  # 2026-12-17 主公令：日程提醒固定 important，不被静音/限额吞
     _env.setdefault("NOTIFY_ACCOUNT", "calendar")
     _env.setdefault("NOTIFY_TARGET", "user:ou_3e52ae42b909ed837f04328ea592fe54")
     _env.setdefault("NOTIFY_FROM", "calendar")

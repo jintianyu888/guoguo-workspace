@@ -51,6 +51,7 @@ if conf:
             owner, a[0].strftime('%m-%d %H:%M'), a[2].get('id'), b[0].strftime('%m-%d %H:%M'), b[2].get('id')))
     msg = chr(10).join(lines)
     print(msg)
-    subprocess.run([os.path.join(WS, 'tools/notify.sh'), msg], capture_output=True)
+    _env = dict(os.environ); _env["NOTIFY_IMPORTANT"] = "1"  # 日程冲突属重要提醒
+    subprocess.run([os.path.join(WS, 'tools/notify.sh'), msg], capture_output=True, env=_env)
     sys.exit(1)
 print('OK 未来 30 天无时间冲突（%d 条日程，%d 位 owner）' % (len(ev), len(by_owner)))

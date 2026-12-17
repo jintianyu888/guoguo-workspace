@@ -39,7 +39,8 @@ BURST_SHORT_N, BURST_SHORT_W = 3, 600    # 10 分钟 3 条
 BURST_MID_N, BURST_MID_W = 6, 1800       # 30 分钟 6 条
 MUTE_SECONDS = 3600
 DAILY_CAP = 20
-IMPORTANT_BURST_N = 6            # important 10 分钟 >6 条也算刷屏
+IMPORTANT_BURST_N = 6            # important 10 分钟 >6 条只记日志（2026-12-17：不再因多条日程提醒就静音）
+IMPORTANT_HARD_N = 20            # important 10 分钟 >20 条才算滥用，硬熔断
 GLOBAL_SYS_HOURLY_CAP = 60       # 全部 sys: 桶合计每小时上限
 FLUSH_MIN_AGE = 600              # 积压满 10 分钟才补发
 FLUSH_MAX_ITEMS = 3
@@ -143,12 +144,14 @@ def flush_due(limit=FLUSH_MAX_ITEMS):
             f.write(str(pos))
             f.flush()
         os.replace(tmp, OFFSET)
-        out = ["📦 积压补发｜静音/限额期间有 %d 条未即时送达（全文见 state/notify/deferred.jsonl）" % len(picked)]
+        out = ["📦 积压补发｜静音/限额期间有 %d 条未即时送达（原文见 state/notify/deferred.jsonl）" % len(picked)]
         for r in picked:
             t = " ".join(str(r.get("text") or "").split())
-            if len(t) > FLUSH_MAX_CHARS:
-                t = t[:FLUSH_MAX_CHARS] + "…"
-            out.append("· [%s] %s" % (r.get("bucket") or "?", t))
+            cap = 300 if r.get("level") == "important" else FLUSH_MAX_CHARS
+            if len(t) > cap:
+                t = t[:cap] + "…"
+            ts = str(r.get("ts") or "")[5:16]
+            out.append("· [%s][%s] %s" % (ts or "?", r.get("bucket") or "?", t))
         return "\n".join(out)
     finally:
         try: fcntl.flock(lk, fcntl.LOCK_UN); lk.close()
@@ -179,6 +182,13 @@ def main():
         bucket = "sys:" + (script or "other")
     else:
         bucket = base
+
+    # 2026-12-17：只按「结构化来源」分级（不做文本猜测）——日程管家的提醒一律 important
+    if level == "normal" and (bucket == "calendar" or bucket.startswith("calendar:")
+                              or script in ("calendar-remind.py", "calendar-conflict.py")):
+        level = "important"
+        log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "auto-important",
+                   "by": "source", "script": script, "sample": (a.text or "")[:120]})
 
     if not a.text:
         print("allow"); print("BUCKET=" + bucket); return 0
@@ -235,8 +245,8 @@ def main():
     ag["events"] = ev
     ag["day_count"] = ag.get("day_count", 0) + 1
 
-    short = [e for e in ev if now - e[0] < BURST_SHORT_W]
-    mid = [e for e in ev if now - e[0] < BURST_MID_W]
+    short = [e for e in ev if now - e[0] < BURST_SHORT_W and (len(e) < 3 or e[2] == "normal")]
+    mid = [e for e in ev if now - e[0] < BURST_MID_W and (len(e) < 3 or e[2] == "normal")]
 
     mute = None
     if len(short) >= BURST_SHORT_N:
@@ -256,13 +266,26 @@ def main():
 
     if level == "important":
         imp_short = [e for e in ev if now - e[0] < BURST_SHORT_W and len(e) > 2 and e[2] == "important"]
-        if len(imp_short) <= IMPORTANT_BURST_N:
+        if len(imp_short) > IMPORTANT_HARD_N:
+            # 10 分钟 >20 条 important：只当滥用处理（硬熔断），多条日程提醒不再被静音
+            ag["muted_until"] = now + MUTE_SECONDS
+            ag["suppressed"] = ag.get("suppressed", 0) + 1
+            defer(bucket, level, "important-hard-cap", a.text)
+            log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "important-hard-cap",
+                       "count": len(imp_short), "sample": a.text[:200]})
             save(d)
-            print("allow")
+            print("mute")
             print("BUCKET=" + bucket)
-            print("important 级放行（不静音、不占日配额）")
+            print("important 10 分钟内超过 %d 条，按滥用硬熔断 %d 分钟" % (IMPORTANT_HARD_N, MUTE_SECONDS // 60))
             return 0
-        # 10 分钟 >6 条 important：照样按刷屏静音
+        if len(imp_short) > IMPORTANT_BURST_N:
+            log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "important-burst",
+                       "count": len(imp_short), "sample": a.text[:200]})
+        save(d)
+        print("allow")
+        print("BUCKET=" + bucket)
+        print("important 级放行（不静音、不占日配额）")
+        return 0
 
     if mute is None and ag["day_count"] > DAILY_CAP and level not in ("alert", "important"):
         ag["suppressed"] = ag.get("suppressed", 0) + 1

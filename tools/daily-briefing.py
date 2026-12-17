@@ -275,7 +275,10 @@ def main():
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, "w", encoding="utf-8").write(txt)
     # 2026-11-08 20:35 主公令：简报继续发在维护管家那边（不加账户覆盖，走 notify.sh 默认即可）
-    r = subprocess.run(["bash", os.path.join(WS, "tools/notify.sh"), txt], capture_output=True, text=True)
+    _env = dict(os.environ)
+    if slot == "morning":
+        _env["NOTIFY_IMPORTANT"] = "1"  # 2026-12-17：早间计划含今日安排，固定重要档不被静音吞
+    r = subprocess.run(["bash", os.path.join(WS, "tools/notify.sh"), txt], capture_output=True, text=True, env=_env)
     print("pushed rc=%d %s" % (r.returncode, (r.stderr or "")[:120]))
     return r.returncode
 

@@ -159,7 +159,7 @@ send_via_webhook_alert(){
 MSG="$*"
 # 2026-12-16：静音/限额期被吞的积压（满 10 分钟）顺带补发，不丢有用信息
 if [ "${NOTIFY_DIGEST:-0}" != "1" ] && [ -n "${MSG:-}" ] && [ "${NOTIFY_NOFLUSH:-0}" != "1" ]; then
-  _G_FLUSH="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --flush-due --limit 3 2>/dev/null)"
+  _G_FLUSH="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --flush-due --limit 10 2>/dev/null)"
   [ -n "$_G_FLUSH" ] && MSG="$_G_FLUSH
 
 $MSG"
@@ -272,12 +272,12 @@ enqueue() {
   local ts f
   ts=$(date '+%Y%m%d-%H%M%S')-$$
   f="$QDIR/$ts.json"
-  python3 - "$f" "${NOTIFY_ALERT:-0}" "$TARGET" "$MSG" "${_G_AGENT:-unknown}" <<'PY' || return 1
+  python3 - "$f" "${NOTIFY_ALERT:-0}" "$TARGET" "$MSG" "${_G_AGENT:-unknown}" "${NOTIFY_ACCOUNT:-}" <<'PY' || return 1
 import json,sys,datetime
-f,alert,target,msg,agent=sys.argv[1:6]
+f,alert,target,msg,agent,account=sys.argv[1:7]
 json.dump({"ts":datetime.datetime.now().isoformat(timespec="seconds"),
            "alert":1 if str(alert)=="1" else 0,
-           "target":target,"message":msg,"agent":agent},open(f,"w",encoding="utf-8"),ensure_ascii=False)
+           "target":target,"message":msg,"agent":agent,"account":account},open(f,"w",encoding="utf-8"),ensure_ascii=False)
 PY
   return 0
 }
