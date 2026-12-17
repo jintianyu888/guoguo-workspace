@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""calendar-remind.py —— 日程提醒引擎 v2（2026-12-13 建，零 token）
+"""calendar-remind.py —— 日程提醒引擎 v3（2026-12-13 建；2026-12-17 主公令改早中晚三次）
 
 读 events.db 唯一经 tools/calctl.py list --json，不直连库。
 规则：source_ref 里带 remind=d1,d2,...（距到期还剩几天时提醒）。
-  - d>0：当日 20:00 起（含补发到当天结束）推一条
-  - d==0：当天开始前 60 分钟推一条；若开始时间早于 07:30，则 07:30 补
-状态：state/calendar/remind-sent.jsonl 记 <id>:<kind>:<日期>，同一事只发一次
+  - d>0：当日 20:00 起（含补发到当天结束）推一条预警
+  - d==0：当天有重要安排 → 早 07:30 / 中 12:00 / 晚 18:30 各推一条醒目提醒；晚提醒附明日预告
+  - 当天提醒以「当前已到的最新时段」为准，错过不连发（只发一条）
+状态：state/calendar/remind-sent.jsonl 记 <id>:<kind>:<日期>，同一事同一时段只发一次
 日志：state/calendar/remind.log；发送失败落 state/work/notify-fail.log（notify.sh 自己写）
 
 用法：
@@ -21,8 +22,8 @@ NOTIFY = os.path.join(W, "tools", "notify.sh")
 STATE = os.path.join(W, "state", "calendar", "remind-sent.jsonl")
 LOGF = os.path.join(W, "state", "calendar", "remind.log")
 EVE_AT = dt.time(20, 0)      # 提前提醒的发送起点
-MORNING = dt.time(7, 30)     # 当天提醒最早发送时间
-LEAD = dt.timedelta(minutes=60)
+SLOTS = [("早", dt.time(7, 30)), ("中", dt.time(12, 0)), ("晚", dt.time(18, 30))]
+WD = "一二三四五六日"
 
 
 def log(msg):
@@ -91,6 +92,24 @@ def parse_start(e):
     return None
 
 
+def parse_end(e):
+    raw = (e.get("ts_end") or "").strip()
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
+        try:
+            return dt.datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def cur_slot(now):
+    name = None
+    for n, t in SLOTS:
+        if now.time() >= t:
+            name = n
+    return name
+
+
 def when_text(delta, start):
     hm = start.strftime("%H:%M") if start.hour or start.minute else ""
     if delta == 0:
@@ -98,6 +117,26 @@ def when_text(delta, start):
     if delta == 1:
         return ("明天 %s" % hm).strip()
     return "还有 %d 天（%s%s）" % (delta, start.strftime("%Y-%m-%d"), (" " + hm) if hm else "")
+
+
+def day_label(d):
+    return "%d-%02d-%02d 周%s" % (d.year, d.month, d.day, WD[d.weekday()])
+
+
+def event_line(now, e, start):
+    end = parse_end(e) or start
+    rng = start.strftime("%H:%M")
+    if end.date() == start.date() and (end.hour or end.minute):
+        rng += "-" + end.strftime("%H:%M")
+    if now < start:
+        st = "未开始"
+    elif now <= end:
+        st = "进行中"
+    else:
+        st = "已结束"
+    who = ("👤 " + e["owner"]) if e.get("owner") else ""
+    place = (" ｜ 📍 " + e["place"]) if e.get("place") else ""
+    return "📌 %s ｜ %s（%s）\n   %s%s" % (rng, e["title"], st, who, place)
 
 
 def main():
@@ -111,7 +150,10 @@ def main():
     sent = load_sent()
     events = list_events(today)
 
-    due = []
+    # 分类：今天有 remind=0 的 = 今日重要安排；其他按提前天数
+    today_items = []
+    due_multi = []
+    tomorrow_items = []
     for e in events:
         if e.get("status") != "active":
             continue
@@ -120,37 +162,70 @@ def main():
         if not days or start is None:
             continue
         delta = (start.date() - today).days
-        if delta not in days:
+        if delta == 1:
+            tomorrow_items.append((start, e))
+        if delta == 0 and 0 in days:
+            today_items.append((start, e))
             continue
-        if delta == 0:
-            fire_at = start - LEAD
-            if fire_at.time() < MORNING:
-                fire_at = dt.datetime.combine(start.date(), MORNING)
-            if now < fire_at or now > start + dt.timedelta(hours=2):
-                continue
-            kind = "D0"
-        else:
+        if delta in days and delta > 0:
             fire_at = dt.datetime.combine(today, EVE_AT)
-            if now < fire_at:
-                continue
-            kind = "D%d" % delta
-        key = "%s:%s:%s" % (e["id"], kind, start.date().isoformat())
-        if key in sent:
-            continue
-        due.append((key, e, delta, start))
+            if now >= fire_at:
+                due_multi.append((e, delta, start))
 
-    if not due:
+    today_items.sort(key=lambda x: x[0])
+    tomorrow_items.sort(key=lambda x: x[0])
+
+    slot = cur_slot(now)
+    slot_due = []
+    if slot and today_items:
+        for start, e in today_items:
+            key = "%s:D0:%s:%s" % (e["id"], slot, today.isoformat())
+            if key not in sent:
+                slot_due.append((key, start, e))
+
+    if not slot_due and not due_multi:
         log("无到期提醒（%s %s）" % (now.strftime("%F"), now.strftime("%H:%M")))
         return 0
 
-    due.sort(key=lambda x: x[3])
-    lines = ["⏰ 日程提醒（%s）" % today.isoformat()]
-    for _, e, delta, start in due:
-        head = when_text(delta, start)
-        who = (" ｜ " + e["owner"]) if e.get("owner") else ""
-        place = (" ｜ @" + e["place"]) if e.get("place") else ""
-        lines.append("· %s%s%s ｜ %s" % (head, who, place, e["title"]))
-    text = "\n".join(lines)
+    messages = []
+    rows = []
+
+    if slot_due:
+        head = "🔔🔔【今日重要安排 · %s提醒】%s" % (slot, day_label(today))
+        lines = [head, "━━━━━━━━━━━━━━"]
+        for _, start, e in slot_due:
+            lines.append(event_line(now, e, start))
+            lines.append("━━━━━━━━━━━━━━")
+        if slot == "中":
+            todo = [x for x in slot_due if now <= (parse_end(x[2]) or x[1])]
+            lines.append("⏰ 还有 %d 项待办，别错过时间。" % len(todo) if todo else "✅ 上午的安排都已完成。")
+        elif slot == "晚":
+            lines.append("🌙 今天辛苦了，确认一下今天的安排都办完了。")
+            if tomorrow_items:
+                lines.append("")
+                lines.append("📅 明日预告（%s）：" % day_label(today + dt.timedelta(days=1)))
+                for start, e in tomorrow_items:
+                    hm = start.strftime("%H:%M")
+                    who = (" ｜ " + e["owner"]) if e.get("owner") else ""
+                    lines.append("· %s %s%s ｜ %s" % (day_label(start.date())[5:], hm, who, e["title"]))
+        else:
+            lines.append("⏰ 现在 %s，请提前安排，别错过。" % now.strftime("%H:%M"))
+        messages.append("\n".join(lines))
+        rows += [(k, e["id"]) for k, _, e in slot_due]
+
+    if due_multi:
+        due_multi.sort(key=lambda x: x[2])
+        lines = ["📣 日程预警（%s）" % day_label(today), "━━━━━━━━━━━━━━"]
+        for e, delta, start in due_multi:
+            head = when_text(delta, start)
+            who = (" ｜ " + e["owner"]) if e.get("owner") else ""
+            place = (" ｜ @" + e["place"]) if e.get("place") else ""
+            lines.append("📌 %s%s%s ｜ %s" % (head, who, place, e["title"]))
+            lines.append("   （提前 %d 天提醒）" % delta)
+        messages.append("\n".join(lines))
+        rows += [("%s:D%d:%s" % (e["id"], delta, start.date().isoformat()), e["id"]) for e, delta, start in due_multi]
+
+    text = "\n\n".join(messages)
 
     if a.dry_run:
         log("[dry-run] " + text.replace("\n", " / "))
@@ -168,7 +243,7 @@ def main():
     if not ok:
         log("stderr: " + (r.stderr or "")[:400])
         return 1
-    mark_sent([(k, e["id"]) for k, e, _, _ in due])
+    mark_sent(rows)
     return 0
 
 
