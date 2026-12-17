@@ -8,13 +8,19 @@
  3) 只输出"新问题"，同类问题按 24h 去重，避免又变成刷屏
 输出：state/work/proactive/latest.json + latest.md，有新 L2/L3 时发给 main（agent-msg）
 """
-import json, os, re, subprocess, sys, time, hashlib
+import json, os, re, subprocess, sys, time, hashlib, fcntl
 
 WS = os.path.expanduser("~/.openclaw/workspace")
 OUT = os.path.join(WS, "state/work/proactive")
 SEEN = os.path.join(OUT, "seen.json")
 TASKMAP_NOTE = "主动巡检待办（自动建单）"
 os.makedirs(OUT, exist_ok=True)
+# 防并发重入（同一时刻只允许一个 scan 落账）
+_lockf = open(os.path.join(OUT, ".lock"), "w")
+try:
+    fcntl.flock(_lockf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print(json.dumps({"skipped": "lock busy"}, ensure_ascii=False)); sys.exit(0)
 NOW = time.time()
 DAY = time.strftime("%Y-%m-%d")
 
@@ -52,6 +58,8 @@ AUTOHEAL_UNITS = {
 rc, out, _ = run("cd %s && python3 tools/job-ledger.py report 24 2>/dev/null" % WS, 60)
 if rc == 0 and out:
     for line in out.splitlines():
+        if line.startswith("近 24 小时"):
+            continue  # 跳过汇总头，避免汇总行进 fresh 反复建单
         if re.search(r"(fail|error|timeout|超时|失败)", line, re.I):
             key = "job:" + hashlib.sha1(line.encode()).hexdigest()[:10]
             findings.append(("L2", key, "定时任务失败/超时", line.strip()[:300], "查 jobs.db 定位任务并重试或改期"))
@@ -178,7 +186,6 @@ for lvl, key, title, detail, action in findings:
     seen[key] = NOW
     fresh.append({"level": lvl, "key": key, "title": title, "detail": detail, "action": action})
 seen = {k: v for k, v in seen.items() if NOW - v < 7 * 86400}
-save(SEEN, seen)
 
 res = {"at": time.strftime("%FT%T"), "day": DAY, "healed": healed, "fresh": fresh}
 save(os.path.join(OUT, "latest.json"), res)
@@ -214,8 +221,25 @@ if l2:
         existing = next((n for n, st, title in rows if st in ("pending", "open", "in_progress") and title.startswith(TASKMAP_NOTE)), None)
         if existing:
             task_no = existing
-            brief = " | ".join("%s:%s" % (f["key"], f["title"]) for f in l2[:6])
-            _run(["python3", "tools/tasks-db.py", "set", str(existing), "note=主动巡检查到：" + brief[:300]])
+            # 去重：同 key 已在单里就不重复改 note（seen 24h 兜底 + 这里防刷）
+            cur = _run(["python3", "tools/tasks-db.py", "show", str(existing)])
+            cur_out = cur.stdout or ""
+            if not cur_out:
+                print("warn: tasks-db show empty for #%s" % existing)
+            cur_note = ""
+            for _ln in cur_out.splitlines():
+                if _ln.startswith("notes"):
+                    parts = _ln.split(None, 1)
+                    cur_note = parts[1].strip() if len(parts) > 1 else ""
+                    break
+            fresh_keys = [f["key"] for f in l2 if (f["key"] + ":") not in cur_note]
+            if fresh_keys:
+                byk = {f["key"]: f["title"] for f in l2}
+                add_brief = " | ".join("%s:%s" % (k, byk[k]) for k in fresh_keys)
+                merged = (cur_note + " | " + add_brief) if cur_note else ("主动巡检查到：" + add_brief)
+                r2 = _run(["python3", "tools/tasks-db.py", "set", str(existing), "note=" + merged])
+                if r2.returncode != 0:
+                    print("warn: set note failed rc=%s %s" % (r2.returncode, (r2.stderr or "")[:120]))
         elif len(open_nos) < 6:
             no = (max(n for n, _, _ in rows) + 1) if rows else 1
             brief = " | ".join("%s:%s" % (f["key"], f["title"]) for f in l2[:6])
@@ -229,6 +253,10 @@ if l2:
                       "due_plan=" + time.strftime("%Y-%m-%d %H:%M"), "eta_min=30"])
     except Exception as e:
         print("task create failed:", str(e)[:120])
+if l2 and task_no is None:
+    for f in l2:
+        seen.pop(f["key"], None)
+save(SEEN, seen)
 
 # 有新 L2/L3 → 推 main 自己处理（不打扰主公）
 if l2:
