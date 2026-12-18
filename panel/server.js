@@ -2932,6 +2932,11 @@ server.listen(PORT, HOST, () => {
   startLogTail();
   refreshAll();
 });
+// 2026-12-18: S0047 — 无 error 兜底时 EADDRINUSE 直接未捕获崩溃；加日志并按 systemd 重启
+server.on('error', (e) => {
+  console.error('[guoguo] server error:', e && e.code, e && (e.message || String(e)));
+  if (e && e.code === 'EADDRINUSE') process.exit(1);
+});
 
 setInterval(() => { refreshAll().catch(() => {}); }, 15000);
 // 2026-10-28：PC 指标单独加速（不改其他 15s 轮询）

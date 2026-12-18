@@ -111,10 +111,36 @@ DAILY_MINE = [
     ("08:50", "全栈体检 oc-doctor"),
     ("13:10", "午后简报"),
     ("18:05", "管家空转判定"),
+    ("19:30", "建议台账日清（未结逐条核+处置）"),
     ("20:30", "晚间简报"),
     ("22:15", "技能候选捕获"),
     ("23:10", "执行账本渲染"),
 ]
+
+
+def sec_proposals():
+    """管家建议台账：未结（new/deferred）与今日处置数。2026-12-18 主公令：每天都要处置一遍。"""
+    p = os.path.join(W, "state/approvals/proposals.jsonl")
+    op = p0 = td = 0
+    try:
+        for line in open(p, encoding="utf-8"):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                it = json.loads(line)
+            except Exception:
+                continue
+            st = it.get("status")
+            if st in ("new", "deferred"):
+                op += 1
+                if it.get("lvl") == "P0":
+                    p0 += 1
+            if st in ("done", "rejected") and str(it.get("updated", ""))[:10] == today:
+                td += 1
+    except Exception:
+        pass
+    return {"open": op, "p0": p0, "today": td}
 
 
 def main():
@@ -127,6 +153,7 @@ def main():
     ex = sec_exec()
     sch = sec_sched()
     paused = sec_paused()
+    pr = sec_proposals()
 
     L = []
     L.append("▍开工清单 %s %s" % (today, now.strftime("%H:%M")))
@@ -146,6 +173,8 @@ def main():
     L.append("五、待主公决策 %d 条" % len(paused))
     L += ["  " + p[:90] for p in paused[:5]]
     L.append(sec_todo_audit())
+    L.append("")
+    L.append("五·五、建议台账：未结 %d（P0 %d）· 今日已处置 %d" % (pr["open"], pr["p0"], pr["today"]))
     L.append("")
     L.append("六、开工前必查：python3 tools/exp.py <关键词> ｜ bash tools/skills-sync.sh")
     L.append("")

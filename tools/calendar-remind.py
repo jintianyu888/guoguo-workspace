@@ -256,7 +256,7 @@ def event_line(now, e, start):
     elif now <= end:
         st = "进行中"
     else:
-        st = "已结束"
+        st = "已完成"
     who = ("👤 " + e["owner"]) if e.get("owner") else ""
     place = (" ｜ 📍 " + e["place"]) if e.get("place") else ""
     out = "📌 %s ｜ %s（%s）\n   %s%s" % (rng, e["title"], st, who, place)
@@ -334,19 +334,32 @@ def main():
     if slot_due:
         head = "🔔🔔【今日重要安排 · %s提醒】%s" % (slot, day_label(today))
         lines = [head, "━━━━━━━━━━━━━━"]
-        for _, start, e in slot_due:
+        pending = [x for x in slot_due if now <= (parse_end(x[2]) or x[1])]
+        done = [x for x in slot_due if now > (parse_end(x[2]) or x[1])]
+        pending.sort(key=lambda x: x[1])
+        done.sort(key=lambda x: x[1])
+        for _, start, e in pending:
             lines.append(event_line(now, e, start))
             lines.append("━━━━━━━━━━━━━━")
-        cw = conflict_warnings(slot_due)
+        cw = conflict_warnings(pending)
         if cw:
             lines.extend(cw)
-        wl = weather_lines(slot_due, today)
+        wl = weather_lines(pending, today)
         if wl:
             lines.extend(wl)
             lines.append("━━━━━━━━━━━━━━")
-        if slot == "中":
-            todo = [x for x in slot_due if now <= (parse_end(x[2]) or x[1])]
-            lines.append("⏰ 还有 %d 项待办，别错过时间。" % len(todo) if todo else "✅ 上午的安排都已完成。")
+        if not pending:
+            lines.append("✅ 今天的重要安排都已完成。")
+        if done:
+            lines.append("✅ 已完成（%d 项，按时间排）" % len(done))
+            lines.append("━━━━━━━━━━━━━━")
+            for _, start, e in done:
+                lines.append(event_line(now, e, start))
+                lines.append("━━━━━━━━━━━━━━")
+        if slot == "中" and pending:
+            lines.append("⏰ 还有 %d 项待办，别错过时间。" % len(pending))
+        elif slot == "中":
+            pass
         elif slot == "晚":
             lines.append("🌙 今天辛苦了，确认一下今天的安排都办完了。")
             if tomorrow_items:
