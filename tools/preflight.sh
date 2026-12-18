@@ -39,6 +39,9 @@ case "$ACT" in
       die "改 cron 后重叠增加: 基线 ${base} -> 现在 ${cur}"
     fi
     ok "放行：重叠 ${cur} 处（基线 ${base}，未增加）"
+    # 2026-12-18 主公令：定时任务总数 ≤100，超了先合并/删/日化
+    n=$(cd "$W" && python3 tools/cron-cap-check.py 2>/dev/null | sed -n 's/.*总数 \([0-9][0-9]*\).*/\1/p')
+    if [ -n "$n" ] && [ "$n" -gt 100 ]; then die "定时任务总数 ${n} > 100（主公硬令）：先合并/删/日化再改"; fi
     ;;
   restart)
     if pgrep -fa 'tools/[^ ]*(daily-backup|backup-run|nas-push)[^ ]*\.sh' 2>/dev/null | grep -v 'preflight.sh' >/dev/null; then die '备份正在运行，禁止重启'; fi

@@ -5,7 +5,7 @@ set -uo pipefail
 W=/home/j/.openclaw/workspace
 cd "$W" || exit 1
 out=$(python3 tools/scan-check.py --days 7 2>&1)
-miss=$(printf '%s\n' "$out" | awk '/MISS/{print $1}')
+miss=$(printf '%s\n' "$out" | awk '/MISS|STALE/{print $1}')
 summary=$(printf '%s\n' "$out" | tail -3 | tr '\n' ' ')
 if [ -n "$miss" ]; then
   for id in $miss; do
