@@ -5,8 +5,8 @@ set -uo pipefail
 W=/home/j/.openclaw/workspace; D=$(date +%F)
 MR=/home/j/openclaw-workspaces/work/state/self-review/self-review-$D.md
 HR=/home/j/openclaw-workspaces/sheet-music/state/self-review/self-review-$D.md
-OR=/home/j/.openclaw/workspace-model/state/self-review/$D.md
-BR=/home/j/.openclaw/workspace-backup/state/self-review/$D.md
+OR=/home/j/.openclaw/workspace-model/state/self-review/self-review-$D.md
+BR=/home/j/.openclaw/workspace-backup/state/self-review/self-review-$D.md
 AR=/home/j/openclaw-workspaces/maint/state/self-review/self-review-$D.md
 GA=$W/docs/开工清单-$D.md
 
@@ -14,7 +14,7 @@ bash $W/tools/butler-fact-pack.sh work >/dev/null 2>&1
 bash $W/tools/butler-fact-pack.sh hermess >/dev/null 2>&1
 bash $W/tools/butler-fact-pack.sh model >/dev/null 2>&1
 bash $W/tools/butler-fact-pack.sh backup >/dev/null 2>&1
-bash $W/tools/maint-selfreview-pack.sh >/dev/null 2>&1
+bash /home/j/openclaw-workspaces/maint/tools/maint-selfreview-pack.sh >/dev/null 2>&1
 
 mk() {
   out=$1; peer=$2; own=$3; oth=$4; extra=${5:-}

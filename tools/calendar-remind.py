@@ -4,7 +4,7 @@
 读 events.db 唯一经 tools/calctl.py list --json，不直连库。
 规则：source_ref 里带 remind=d1,d2,...（距到期还剩几天时提醒）。
   - d>0：当日 20:00 起（含补发到当天结束）推一条预警
-  - d==0：当天有重要安排 → 早 07:30 / 中 12:00 / 晚 18:30 各推一条醒目提醒；晚提醒附明日预告
+  - d==0：当天有重要安排 → 早 08:20（避重启窗）/ 中 12:00 / 晚 18:30 各推一条醒目提醒；晚提醒附明日预告
   - 当天提醒以「当前已到的最新时段」为准，错过不连发（只发一条）
 状态：state/calendar/remind-sent.jsonl 记 <id>:<kind>:<日期>，同一事同一时段只发一次
 日志：state/calendar/remind.log；发送失败落 state/work/notify-fail.log（notify.sh 自己写）
@@ -22,7 +22,7 @@ NOTIFY = os.path.join(W, "tools", "notify.sh")
 STATE = os.path.join(W, "state", "calendar", "remind-sent.jsonl")
 LOGF = os.path.join(W, "state", "calendar", "remind.log")
 EVE_AT = dt.time(20, 0)      # 提前提醒的发送起点
-SLOTS = [("早", dt.time(7, 30)), ("中", dt.time(12, 0)), ("晚", dt.time(18, 30))]
+SLOTS = [("早", dt.time(8, 20)), ("中", dt.time(12, 0)), ("晚", dt.time(18, 30))]  # 早提醒避 08:00-08:15 网关重启窗（main 2026-12-18）
 WD = "一二三四五六日"
 
 
@@ -239,11 +239,18 @@ def conflict_warnings(items):
     return out
 
 
+def is_travel(e):
+    return e.get("kind") == "travel" or "→" in (e.get("place") or "")
+
+
 def event_line(now, e, start):
     end = parse_end(e) or start
-    rng = start.strftime("%H:%M")
-    if end.date() == start.date() and (end.hour or end.minute):
-        rng += "-" + end.strftime("%H:%M")
+    if is_travel(e):
+        rng = "%s 开→%s 到" % (start.strftime("%H:%M"), end.strftime("%H:%M"))
+    else:
+        rng = start.strftime("%H:%M")
+        if end.date() == start.date() and (end.hour or end.minute):
+            rng += "-" + end.strftime("%H:%M")
     if now < start:
         st = "未开始"
     elif now <= end:
@@ -347,6 +354,8 @@ def main():
                 lines.append("📅 明日预告（%s）：" % day_label(today + dt.timedelta(days=1)))
                 for start, e in tomorrow_items:
                     hm = start.strftime("%H:%M")
+                    if is_travel(e):
+                        hm += " 开→%s 到" % (parse_end(e) or start).strftime("%H:%M")
                     who = (" ｜ " + e["owner"]) if e.get("owner") else ""
                     lines.append("· %s %s%s ｜ %s" % (day_label(start.date())[5:], hm, who, e["title"]))
                 if tomorrow_items and tomorrow_items[0][0].hour < 7:
@@ -361,6 +370,8 @@ def main():
         lines = ["📣 日程预警（%s）" % day_label(today), "━━━━━━━━━━━━━━"]
         for e, delta, start in due_multi:
             head = when_text(delta, start)
+            if is_travel(e):
+                head += " 开→%s 到" % (parse_end(e) or start).strftime("%H:%M")
             who = (" ｜ " + e["owner"]) if e.get("owner") else ""
             place = (" ｜ @" + e["place"]) if e.get("place") else ""
             lines.append("📌 %s%s%s ｜ %s" % (head, who, place, e["title"]))
