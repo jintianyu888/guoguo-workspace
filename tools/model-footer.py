@@ -83,6 +83,20 @@ def _cap(qp, norm, bal):
     return c
 
 
+def _age_days(stamp):
+    try:
+        s = str(stamp).replace('T', ' ')[:16]
+        t = datetime.datetime.strptime(s, '%Y-%m-%d %H:%M')
+        return int((datetime.datetime.now() - t).total_seconds() // 86400)
+    except Exception:
+        return None
+
+
+def _stale_sfx(qp, norm, bal):
+    d = _age_days(_cap(qp, norm, bal))
+    return ('（数据停更 %d 天）' % d) if d is not None and d >= 2 else ''
+
+
 def bal_line(v, bal, quo, snap_at=None):
     prov = (bal.get('providers') or {}).get(v) or {}
     norm = prov.get('norm') or {}
@@ -105,9 +119,11 @@ def bal_line(v, bal, quo, snap_at=None):
         return body + '｜' + hand
 
     if v == 'zai':
+        if qp.get('status') == 'login_required':
+            return '智谱 Coding 登录态失效，数据停在 %s｜%s' % (str(qp.get('captured_at') or '?')[:16], hand)
         h5 = qp.get('window_pct', (norm.get('h5_pct')))
         wk = qp.get('weekly_pct', (norm.get('week_pct')))
-        return '智谱 Coding 已用 5h %s%% / 周 %s%%｜%s' % (h5, wk, hand)
+        return '智谱 Coding 已用 5h %s%% / 周 %s%%%s｜%s' % (h5, wk, _stale_sfx(qp, norm, bal), hand)
 
     if v == 'minimax':
         h5 = qp.get('window_pct', norm.get('h5_pct'))
@@ -116,7 +132,7 @@ def bal_line(v, bal, quo, snap_at=None):
         body = 'M Plan 已用 5h %s%% / 周 %s%%' % (h5, wk)
         if exp:
             body += '（套餐 %s 到期）' % str(exp)[:10]
-        return body + '｜' + hand
+        return body + _stale_sfx(qp, norm, bal) + '｜' + hand
 
     if v == 'kimi':
         mo = qp.get('month_pct')
@@ -128,7 +144,7 @@ def bal_line(v, bal, quo, snap_at=None):
         exp = qp.get('plan_expire')
         if exp:
             body += '（套餐 %s 到期）' % str(exp)[:10]
-        return body + '｜' + hand
+        return body + _stale_sfx(qp, norm, bal) + '｜' + hand
 
     if v == 'qianwen':
         rem = qp.get('month_remaining_pct')
@@ -142,7 +158,7 @@ def bal_line(v, bal, quo, snap_at=None):
             body += '｜%s 到期' % str(exp)[:10]
         if days is not None:
             body += '（还剩 %s 天）' % days
-        return body + '｜' + hand
+        return body + _stale_sfx(qp, norm, bal) + '｜' + hand
 
     if v == 'ollama':
         return '本地 ollama（零成本）｜非云端，无余额'
