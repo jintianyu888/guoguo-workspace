@@ -28,11 +28,27 @@ if [ -z "$_G_AGENT" ]; then
   esac
 fi
 [ -z "$_G_AGENT" ] && _G_AGENT="unknown"
+# 2026-12-19 主公令（静音别误伤）：系统脚本消息单独 sys:<脚本名> 桶，别跟 main 的通知挤一个桶互相静音
+if [ -z "${NOTIFY_AGENT:-${OPENCLAW_AGENT_ID:-${OC_AGENT_ID:-${OC_AGENT:-}}}}" ] && [ -n "${_G_SRC:-}" ] && [ "$_G_SRC" != "notify.sh" ]; then
+  _G_AGENT="sys:$_G_SRC"
+fi
 # 级别：--alert/--p0 在闸门前就解析（修旧 bug：CLI --alert 曾被当 normal）；NOTIFY_IMPORTANT=1 → important（只认显式标记）
 _G_LEVEL="normal"
 for _ga in "$@"; do
   case "$_ga" in --alert|--p0) NOTIFY_ALERT=1; _G_LEVEL="alert" ;; esac
 done
+# 2026-12-19 主公令：告警就是告警的事——带 🚨 / 告警｜ 的一律走果果警告(webhook)，不许混进维护管家通道
+case "$*" in
+  🚨*|*告警｜*|*【告警】*) NOTIFY_ALERT=1 ;;
+esac
+# 2026-12-19 修：调用方把「--important 文本」整体当一个参数传时，旧代码只认单独的 --important 标记
+case "$*" in --important\ *) NOTIFY_IMPORTANT=1 ;; esac
+# 2026-12-19 主公令：告警分级 1-5 级（🚨 图标个数）；只有告警/重要消息才加级别图标
+_ALV="${NOTIFY_LV:-}"
+if [ -n "$_ALV" ] || [ "${NOTIFY_ALERT:-0}" = "1" ] || [ "${NOTIFY_IMPORTANT:-0}" = "1" ]; then
+  if [ -z "$_ALV" ]; then _ALV="$(python3 /home/j/.openclaw/workspace/tools/alert-level.py --auto "$*" 2>/dev/null || echo 3)"; fi
+  case "$_ALV" in 4|5) NOTIFY_ALERT=1 ;; esac
+fi
 [ "${NOTIFY_ALERT:-0}" = "1" ] && _G_LEVEL="alert"
 if [ "$_G_LEVEL" = "normal" ] && [ "${NOTIFY_IMPORTANT:-0}" = "1" ]; then _G_LEVEL="important"; fi
 _G_OUT="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --agent "$_G_AGENT" --script "$_G_SRC" --level "$_G_LEVEL" --text "$*" 2>/dev/null)"
@@ -103,6 +119,7 @@ if [ "${1:-}" = "--p0" ]; then NOTIFY_ALERT=1; shift; fi
 if [ "${1:-}" = "--digest" ]; then NOTIFY_DIGEST=1; shift; fi
 # 2026-12-17: 显式重要档（来源自己声明，不做文本猜测）
 if [ "${1:-}" = "--important" ]; then NOTIFY_IMPORTANT=1; shift; fi
+if [ "${NOTIFY_IMPORTANT:-0}" = "1" ]; then :; fi
 # 2026-10-31 主公令：所有「通告」默认交给维护管家（account=maint）；--to-owner 可强制回主公
 NOTIFY_OWNER=0
 if [ "${1:-}" = "--to-owner" ]; then NOTIFY_OWNER=1; shift; fi
@@ -159,6 +176,8 @@ send_via_webhook_alert(){
 }
 
 MSG="$*"
+# 2026-12-19 修：剥掉字面量 --important 前缀（级别已在上面置位）
+case "$MSG" in --important\ *) MSG="${MSG#--important }" ;; esac
 # 2026-12-16：静音/限额期被吞的积压（满 10 分钟）顺带补发，不丢有用信息
 if [ "${NOTIFY_DIGEST:-0}" != "1" ] && [ -n "${MSG:-}" ] && [ "${NOTIFY_NOFLUSH:-0}" != "1" ]; then
   _G_FLUSH="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --flush-due --bucket "$_G_BUCKET" --limit 10 2>/dev/null)"
@@ -202,6 +221,11 @@ fi
 if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
   _NMSG=$(printf '%s' "$MSG" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "${_srcl:-自动脚本}" "${_ownl:-未标注}" 2>/dev/null)
   [ -n "$_NMSG" ] && MSG="$_NMSG"
+fi
+# 2026-12-19 主公令：按级别补 🚨 图标前缀（1 级 🚨 … 5 级 🚨🚨🚨🚨🚨）
+if [ -n "${_ALV:-}" ]; then
+  _PMSG="$(python3 /home/j/.openclaw/workspace/tools/alert-level.py --prefix "$_ALV" "$MSG" 2>/dev/null || true)"
+  [ -n "$_PMSG" ] && MSG="$_PMSG"
 fi
 if [ "${NOTIFY_DRY:-0}" = "1" ]; then printf '%s\n' "$MSG"; exit 0; fi
 # ── 额度页登录类噪音拦截（2026-11-07 主公令）──
