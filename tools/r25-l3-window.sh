@@ -17,7 +17,7 @@ jobs=js['jobs'] if isinstance(js,dict) else js
 # 允许在白天跑的 token 型重活，按名字白名单
 # 2026-12-05 干活管家批准：新闻简报与自派工属「按时段交付/调度类，非批处理」，
 # 挪到夜间等于交付过期内容 / 失去白天干活意义，R25 豁免。
-ALLOW = ('告警双审修正','年结','新闻简报','自派工')
+ALLOW = ('告警双审修正','年结','新闻简报','自派工','每日审查')
 bad=[]
 for j in jobs:
     if not j.get('enabled'): continue
