@@ -303,6 +303,13 @@
 - 处置口径：L5/L4 立刻处理（L4 当天闭环）；L3 当天；L2 半价窗；L1 观察。细则 docs/告警分级-20261219.md（R83 机核）。
 - 告警仍只走果果警告（🚨 消息自动 alert→webhook），维护管家只收通告报告，不收警报。
 
+## 完工必报（2026-12-19 主公令 · 硬性）
+- **每件任务收口必须报主公，不许静默 done**：统一走 `python3 tools/tasks-db.py done <no> --did "完成步骤" --next "下一步"`；它自动调 `completion-notify.sh` → `notify.sh --to-owner` 发主公 DM（含完成步骤 + 验收证据）。
+- 完工条固定四行：`✅ 完成｜<标题> #<no>` / `· 完成步骤：…` / `· 证据：<verify 命令 rc=0 输出摘要>` / `· 下一步：…` / `· 执行人：…`（R85 机核）。
+- 禁止 `--no-notify`/`--quiet` 或直接改库绕过播报；验收输出自动落 `state/verify/task-<no>.log`；完工记录 `state/log/completion.log`。
+- **主公交办任务必须标 `who=主公`**（`tasks-db.py add … who=主公` / `set <no> who=主公`）：完工条自动走 `--to-owner` 发主公 DM 请验收；未标的（定时/内部/维护类）走维护管家账号，不打扰主公。
+- 别的管家的任务也要汇报：跨管家 task 信在收件人 done 后，由协调器/我汇总报主公；不许把活干完不吭声。
+
 ## 跨管家协调机制（2026-12-19 主公批准 · 硬性）
 - **发任务必须带类型**：`bash tools/agent-msg.sh send <管家> "<正文>" --type=task`（要对方做事）；回信 `--type=reply`；普通通知 `--type=fyi`（默认）。只有 `TYPE:task` 会被协调器接单建账，别靠正文里写「请/帮忙」赌别人看懂。
 - **ack ≠ 完成**：ack 只表示「已读、停止催办」；任务关闭必须在 tasks.db 标 done 并回执。

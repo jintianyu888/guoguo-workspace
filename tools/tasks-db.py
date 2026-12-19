@@ -98,10 +98,11 @@ def cmd_list(args):
         print('#%-4s [%-11s] %-8s %s'%(r['no'],r['status'],r['grp'] or '-',(r['title'] or '')[:52]))
 
 def cmd_done(args):
-    no=int(args[0]); by='agent'; why=''
+    no=int(args[0]); by='agent'; why=''; did=''
     for i,a in enumerate(args):
         if a=='--by': by=args[i+1]
         if a=='--why': why=args[i+1]
+        if a=='--did': did=args[i+1]
     nxt=''
     for i,a in enumerate(args):
         if a=='--next': nxt=args[i+1]
@@ -128,6 +129,7 @@ def cmd_done(args):
     vrow=c.execute('SELECT verify,title FROM tasks WHERE no=?',(no,)).fetchone()
     vcmd=(vrow['verify'] if vrow else '') or ''
     force=('--force' in args)
+    _vout=''
     if force and not why:
         print('--force 必须同时给 --why "为什么跳验收"，否则不许跳')
         return 3
@@ -147,6 +149,10 @@ def cmd_done(args):
             pr=subprocess.run(vcmd,shell=True,cwd='/home/j/.openclaw/workspace',
                               capture_output=True,text=True,timeout=90)
             ok=(pr.returncode==0); out=((pr.stdout or '')+(pr.stderr or '')).strip()
+            try:
+                open('/home/j/.openclaw/workspace/state/verify/task-%d.log'%no,'w',encoding='utf-8').write(out[:4000])
+            except Exception: pass
+            _vout=out
             rcv=pr.returncode
         except Exception as ex:
             ok=False; out='verify 运行异常: %s'%ex; rcv=-1
@@ -167,11 +173,13 @@ def cmd_done(args):
     # 完成即报：已完成什么 + 下一步（主公 2026-11-07 13:55 令）；--no-notify 可跳过
     if '--no-notify' not in args:
         import subprocess as _sp
-        _did = why or ('已按验收标准关闭' if vcmd else '已完成')
+        _did = did or why or ('已按验收标准关闭' if vcmd else '已完成')
+        _ev = (vcmd + ' rc=0' + ('；输出: ' + ' '.join(_vout.split())[:140] if _vout else '')) if vcmd else ''
         try:
-            _sp.run(['bash','/home/j/.openclaw/workspace/tools/completion-notify.sh','--no',str(no),
-                     '--did',_did,'--next',nxt or '继续推进在办任务','--by',by],
-                    capture_output=True,text=True,timeout=25)
+            _cmd = ['bash','/home/j/.openclaw/workspace/tools/completion-notify.sh','--no',str(no),
+                    '--did',_did,'--next',nxt or '继续推进在办任务','--by',by]
+            if _ev: _cmd += ['--evidence', _ev]
+            _sp.run(_cmd, capture_output=True,text=True,timeout=25)
         except Exception:
             pass
     # 提前完成 → 后续计划自动前移（2026-11-07 主公令）
@@ -192,7 +200,7 @@ def cmd_set(args):
         k,v=kv.split('=',1)
         col={'status':'status','prio':'prio','verify':'verify','note':'notes','group':'grp',
              'due_plan':'due_plan','eta_min':'eta_min','wait_user':'wait_user','agent':'agent',
-             'slip_reason':'slip_reason','pin_time':'pin_time','blocked':'blocked'}.get(k)
+             'slip_reason':'slip_reason','pin_time':'pin_time','blocked':'blocked','who':'who'}.get(k)
         if not col: continue
         if k=='note':
             cur=c.execute('SELECT notes FROM tasks WHERE no=?',(no,)).fetchone()['notes'] or ''
@@ -237,7 +245,7 @@ def cmd_add(args):
     for a in args[2:]:
         if '=' in a:
             k,val=a.split('=',1)
-            k={'status':'status','group':'grp','grp':'grp','prio':'prio','kind':'kind','verify':'verify','note':'note','notes':'note'}[k]
+            k={'status':'status','group':'grp','grp':'grp','prio':'prio','kind':'kind','verify':'verify','note':'note','notes':'note','who':'who'}[k]
             kv[k]=val
     c=conn(); nows=now()
     c.execute('INSERT OR REPLACE INTO tasks(no,title,status,kind,grp,prio,notes,verify,created,updated) VALUES(?,?,?,?,?,?,?,?,?,?)',
