@@ -7,8 +7,7 @@ W=/home/j/.openclaw/workspace
 out=$(bash "$W/tools/proc-watch.sh" 2>&1)
 rc=$?
 if [ -n "$out" ]; then
-  NOTIFY_FROM=maint \
-    bash "$W/tools/notify.sh" --alert "$out" >/dev/null 2>&1 \
+  bash "$W/tools/notify.sh" --alert "$out" >/dev/null 2>&1 \
     || { echo "$(date '+%F %T') NOTIFY_FAIL $out" >> "$W/state/proc-watch-notify-fail.log"; printf '%s\n' "$out"; }
 fi
 exit $rc
