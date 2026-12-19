@@ -29,8 +29,10 @@ for j in jobs:
     p=e.split()
     if len(p)<5: continue
     hours=[int(x) for x in p[1].replace(',',' ').split() if x.isdigit()]
+    mins=[int(x) for x in p[0].replace(',',' ').split() if x.isdigit()] or [0]
     for h in hours:
-        if not (1 <= h <= 7):   # 00:30-07:30 折叠为 1..7 点 + 00:30 边界
+        # 2026-12-19 修：窗=00:30-07:30；原判据把 00:30-00:59 误判为窗外（每周杀毒 40 0 被假红）
+        if not any(30 <= h*60+m <= 450 for m in mins):
             bad.append(f"{n} ({e}, 平均 {a:.0f}s)")
             break
 if bad:

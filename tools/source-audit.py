@@ -122,6 +122,14 @@ try:
                 sk_idx_set.add(json.loads(l).get('skill'))
 except Exception:
     pass
+# 2026-12-19 修：skill-id.py 自 12-10 起写 registry.json（旧 registry.jsonl 已停更），两处并读
+try:
+    _rj = json.load(open(f'{W}/state/skills/registry.json'))
+    for it in (_rj.get('items') or []):
+        if isinstance(it, dict) and it.get('name'):
+            sk_idx_set.add(it['name'])
+except Exception:
+    pass
 missing = sorted(sk_set - sk_idx_set)
 add('技能数量', f'目录={len(sk_set)}', f'索引覆盖={len(sk_idx_set & sk_set)}/{len(sk_set)}',
     not missing, ('未收录：' + ', '.join(missing[:5])) if missing else '')

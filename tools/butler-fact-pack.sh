@@ -42,5 +42,9 @@ mkdir -p "$WS/state/self-review"
       ;;
   esac
 } > "$OUT.tmp" 2>&1
+# 2026-12-19 修：重生成事实包不得抹掉 harvest 收割的结论段（12-18 R12 假红根因）
+if [ -f "$OUT" ] && grep -q '^## 结论' "$OUT"; then
+  sed -n '/^## 结论/,$p' "$OUT" >> "$OUT.tmp"
+fi
 mv "$OUT.tmp" "$OUT"
 echo "$OUT $(wc -c < "$OUT") bytes"

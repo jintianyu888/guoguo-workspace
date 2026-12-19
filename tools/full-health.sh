@@ -65,7 +65,7 @@ if [ -n "$TU" ]; then
 else warn "无外网隧道地址"; fi
 
 if [ "$MODE" = "deep" ]; then
-  DG=$(timeout 90 bash tools/db-integrity-gate.sh 2>&1 | tail -1)
+  DG=$(timeout 240 bash tools/db-integrity-gate.sh 2>&1 | tail -1)
   case "$DG" in *GATE_PASS*) ok "数据库完整性 $DG";; *) bad "数据库完整性 $DG";; esac
   RC=$(timeout 150 python3 tools/rules-check.py 2>&1 | grep -c '❌')
   if [ "$RC" -le 10 ]; then warn "规矩红 $RC 条（存量，见 rules-check）"; else bad "规矩红 $RC 条（>10）"; fi

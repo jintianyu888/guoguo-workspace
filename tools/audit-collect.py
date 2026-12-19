@@ -41,34 +41,41 @@ def models():
     return out
 
 def agents():
+    # 2026-12-19: 实时取 openclaw agents list；失败才回退旧快照，且回退时不把旧路径缺失当缺失
+    rc, txt, _ = run("openclaw agents list --json", 60)
+    res = []
+    try:
+        st = min([i for i in (txt.find("["), txt.find("{")) if i >= 0] or [-1])
+        data = json.loads(txt[st:])
+        items = data if isinstance(data, list) else (data.get("agents") or [])
+        for a in items:
+            if not isinstance(a, dict):
+                continue
+            aid = a.get("id") or "?"
+            ws = a.get("workspace") or ""
+            res.append({"id": aid, "configured": a.get("configured", True),
+                        "workspace_ok": (not ws) or os.path.isdir(ws),
+                        "model": a.get("model", ""), "source": "live"})
+        if res:
+            return res
+    except Exception:
+        pass
     ap = os.path.join(AUD, "agents.json")
     if os.path.exists(ap):
         try:
             raw = json.load(open(ap))
-            res = []
+            out = []
             for a in raw:
                 ws = a.get("workspace") or ""
-                res.append({"id": a.get("id"), "configured": True,
-                            "workspace_ok": (not ws) or os.path.isdir(ws),
-                            "model": a.get("model", "")})
-            return res
+                aid = a.get("id")
+                alt = os.path.join("/home/j/openclaw-workspaces", aid or "")
+                out.append({"id": aid, "configured": True,
+                            "workspace_ok": (not ws) or os.path.isdir(ws) or os.path.isdir(alt),
+                            "model": a.get("model", ""), "source": "snapshot"})
+            return out
         except Exception:
             pass
-    rc, txt, _ = run("openclaw agents list --json", 60)
-    res = []
-    try:
-        data = json.loads(txt[txt.index("{"):])
-    except Exception:
-        return [{"error": "agents list failed", "rc": rc}]
-    items = data if isinstance(data, list) else (data.get("agents") or [])
-    for a in items:
-        if not isinstance(a, dict):
-            continue
-        aid = a.get("id") or "?"
-        ws = a.get("workspace") or ""
-        res.append({"id": aid, "configured": a.get("configured", True),
-                    "workspace_ok": (not ws) or os.path.isdir(ws), "model": a.get("model", "")})
-    return res
+    return [{"error": "agents list failed", "rc": rc}]
 
 def agent_probe():
     if not os.environ.get("AUD_PROBE_AGENTS"):
@@ -88,22 +95,46 @@ def keys():
     ds = float(m.group(1)) if m else None
     return {"deepseek_balance": ds, "raw_ok": rc == 0}
 
-def rpo(days=14):
+def _keep_eh():
+    try:
+        m = re.search(r"KEEP_EH=(\d+)", open(os.path.join(W, "tools/retention.env")).read())
+        if m:
+            return max(1, int(m.group(1)))
+    except Exception:
+        pass
+    return 7
+
+
+def rpo(days=None):
+    # 2026-12-19: 检查窗口跟保留份数对齐（E/H 只留 KEEP_EH=7 份，查 14 天会把正常轮转掉的老归档当缺口）
+    if not days:
+        days = _keep_eh() + 1
     bases = ["/mnt/d/openclaw-backups", "/mnt/e/openclaw-backups", "/mnt/h/openclaw-backups"]
     found = set()
     for base in bases:
         try:
             for n in os.listdir(base):
+                low = n.lower()
+                if any(x in low for x in (".part", ".bad-9p", ".tmp")) or low.endswith((".sha256", ".meta")):
+                    continue
+                if "openclaw-backup.tar" not in low:
+                    continue
                 for d in re.findall(r"(20\d\d)-(\d\d)-(\d\d)", n):
                     found.add("%s-%s-%s" % d)
         except Exception:
             continue
     today = NOW.date()
+    # 2026-12-19: 08:00 前当日归档可能仍在写盘，记 pending 不算缺口；只看已完成日（近 days 天）
+    start = 0 if NOW.hour >= 8 else 1
     cal = []
-    for i in range(days):
+    for i in range(start, start + days):
         d = (today - datetime.timedelta(days=i)).isoformat()
         cal.append({"date": d, "ok": d in found})
-    return {"days": cal, "gaps": [c["date"] for c in cal if not c["ok"]][:7]}
+    gaps = [c["date"] for c in cal if not c["ok"]]
+    pending = []
+    if start == 1:
+        pending = [today.isoformat()]
+    return {"days": cal, "gaps": gaps[:7], "pending": pending}
 
 def disk():
     rc, txt, _ = run("df -P / /mnt/e /mnt/h /mnt/d 2>/dev/null", 30)
@@ -118,8 +149,10 @@ def main():
     data = {"ts": NOW.isoformat(timespec="seconds"), "models": models(),
             "agents": agents(), "agent_probe": agent_probe(), "keys": keys(), "rpo": rpo(), "disk": disk()}
     p = os.path.join(AUD, "collect.json")
-    with open(p, "w") as f:
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, p)
     hist = os.path.join(ST, "disk-history.log")
     root = next((r for r in data["disk"] if r["mount"] == "/"), None)
     if root:

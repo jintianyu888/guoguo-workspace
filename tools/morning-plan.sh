@@ -23,6 +23,12 @@ for s in $ORDER; do
     echo ""
     continue
   fi
+  age_d=$(( ( $(date +%s) - $(stat -c %Y "$book" 2>/dev/null || echo 0) ) / 86400 ))
+  if [ "$age_d" -ge 8 ]; then
+    echo "  · ⚠ 本周任务书已 ${age_d} 天未续期（$(basename "$book")）——旧任务不再当作本周计划"
+    echo ""
+    continue
+  fi
   plan=$(sed -n '/本周五个具体任务/,/验收标准/p' "$book" | grep -E '^T[0-9]+[ 、.]' | sed -E 's/[*_]/ /g' | cut -c1-70 | head -6)
   if [ -z "$plan" ]; then
     echo "  · 任务书存在但未解析出条目"

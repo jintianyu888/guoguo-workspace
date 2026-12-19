@@ -33,13 +33,20 @@ def norm(s):
     return re.sub(r'[\s，。、：；！？,.:;!?]', '', s)[:60]
 
 
+def _self_review_dirs():
+    import glob
+    dirs = [SELF]
+    dirs += glob.glob('/home/j/openclaw-workspaces/*/state/self-review')
+    dirs += glob.glob('/home/j/.openclaw/workspace-*/state/self-review')
+    return [d for d in dirs if os.path.isdir(d)]
+
+
 def collect_self_reviews(days=7):
     items, seen = [], set()
-    if not os.path.isdir(SELF):
-        return items
     cutoff = datetime.now() - timedelta(days=days)
-    for fn in sorted(os.listdir(SELF)):
-        p = os.path.join(SELF, fn)
+    for sdir in _self_review_dirs():
+      for fn in sorted(os.listdir(sdir)):
+        p = os.path.join(sdir, fn)
         if not fn.endswith('.md') or not os.path.isfile(p):
             continue
         if datetime.fromtimestamp(os.path.getmtime(p)) < cutoff:
@@ -63,7 +70,7 @@ def collect_self_reviews(days=7):
                 continue
             seen.add(k)
             kind = 'pit' if PIT.search(t) else ('fix' if FIX.search(t) else 'done')
-            items.append({'text': t.replace('DONE|', ''), 'src': '%s:%d' % (fn, i), 'kind': kind})
+            items.append({'text': t.replace('DONE|', ''), 'src': '%s/%s:%d' % (os.path.basename(os.path.dirname(sdir)) or 'ws', fn, i), 'kind': kind})
     return items
 
 

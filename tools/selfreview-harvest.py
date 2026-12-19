@@ -25,8 +25,13 @@ MAP = {
 def jobs():
     r = subprocess.run([CLI, 'cron', 'list', '--json'], capture_output=True, text=True, timeout=120)
     d = json.loads(r.stdout)
-    d = d if isinstance(d, list) else d.get('jobs', d)
-    return d
+    if isinstance(d, list):
+        return d
+    if isinstance(d, dict) and isinstance(d.get('jobs'), list):
+        return d['jobs']
+    # 2026-12-19 修：CLI 返回错误对象（无 jobs 字段）时迭代 dict 会把键当任务，直接崩
+    print('ERROR cron list 无 jobs 字段: %s' % str(d)[:120])
+    return []
 
 
 def last_run(job_id):
