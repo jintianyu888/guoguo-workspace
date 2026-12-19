@@ -42,8 +42,8 @@ def last_run(job_id):
     except Exception:
         return None
     for e in d.get('entries', []):
-        if e.get('status') == 'ok' and (e.get('summary') or '').strip():
-            return e
+        if e.get('status') == 'ok':
+            return e   # 2026-12-19 修：今日 ok 但 summary 空时别回退到昨天，交给 fallback 用当日报告
     return None
 
 
@@ -113,7 +113,24 @@ def main():
             print('SKIP 已收割过:', name); continue
         body = (e.get('summary') or '').strip()
         if len(body) < 200:
-            print('SKIP 回复过短(%dB): %s' % (len(body), name)); continue
+            # 2026-12-19 修：cron 回复为空/过短时（实测 maint 0B、model 174B），
+            # 回退到管家当日自己落的报告文件（final-<date>.md / finalize-<date>-full.md）
+            cands = [os.path.join(ws, 'state/reports', x) for x in
+                     ('final-%s.md' % day, 'finalize-%s-full.md' % day)]
+            fb = ''
+            for cp in cands:
+                try:
+                    if os.path.exists(cp) and os.path.getmtime(cp) and datetime.date.fromtimestamp(os.path.getmtime(cp)).isoformat() == day:
+                        t = open(cp, encoding='utf-8', errors='replace').read().strip()
+                        if len(t) > len(fb):
+                            fb = t
+                except Exception:
+                    pass
+            if len(fb) >= 200:
+                print('FALLBACK 回复过短/空(%dB) -> 用当日报告 %dB: %s' % (len(body), len(fb), name))
+                body = (body + '\n\n【当日报告摘录】\n' + fb) if body else fb
+            else:
+                print('SKIP 回复过短(%dB)且无当日报告: %s' % (len(body), name)); continue
         p = os.path.join(ws, 'state/self-review/self-review-%s.md' % day)
         txt = ''
         if os.path.exists(p):
