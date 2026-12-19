@@ -45,7 +45,17 @@ log_deliv() {  # ts from to file wake unit rc
 }
 
 wake() {  # to file
-  local to="$1" f="$2" unit payload
+  local to="$1" f="$2" unit payload skey
+  skey=$(python3 - "$to" <<'PY' 2>/dev/null || true
+import json,sys
+try:
+    m=json.load(open('/home/j/.openclaw/workspace/state/coord/wake-targets.json'))
+except Exception:
+    m={}
+print(m.get(sys.argv[1],''))
+PY
+)
+  [ -n "$skey" ] || skey="agent:$to:main"
   unit="oc-msgwake-$(echo "$to" | tr -c 'a-zA-Z0-9' '-')-$(date +%H%M%S)-$$-$RANDOM"
   payload="/tmp/oc-wake-$unit.md"
   {
@@ -65,7 +75,7 @@ wake() {  # to file
   fi
   systemd-run --user --unit "$unit" --collect --quiet --no-block \
     -p Type=oneshot -p Nice=10 \
-    /usr/bin/env bash -lc "openclaw agent --agent '$to' --session-key 'agent:$to:main' --message-file '$payload' --timeout 600 >/tmp/$unit.log 2>&1" \
+    /usr/bin/env bash -lc "openclaw agent --agent '$to' --session-key '$skey' --message-file '$payload' --timeout 600 >/tmp/$unit.log 2>&1" \
     >/dev/null 2>&1
   local rc=$?
   echo "$unit:$rc"
@@ -80,15 +90,23 @@ for k in sorted(reg): print(f"{k:16s} {reg[k]}")
 PY
     ;;
   send)
-    to="${1:?收件人}"; shift; WAKE=1; PRIO=NORMAL
+    to="${1:?收件人}"; shift; WAKE=1; PRIO=NORMAL; TYPE=""
     args=()
     for a in "$@"; do
       case "$a" in
         --no-wake) WAKE=0 ;;
         --prio=high) PRIO=HIGH ;;
+        --type=task|--type=reply|--type=fyi) TYPE="${a#--type=}" ;;
+        --type) NEXT_TYPE=1 ;;
+        task|reply|fyi)
+          if [ "${NEXT_TYPE:-0}" = "1" ]; then TYPE="$a"; NEXT_TYPE=0; else args+=("$a"); fi ;;
         *) args+=("$a") ;;
       esac
     done
+    if [ -z "$TYPE" ]; then
+      # 默认 fyi；正文以「回」开头视为 reply（只作显示，不自动建任务）
+      case "${args[0]:-}" in 回*|回：*|回:*) TYPE="reply" ;; *) TYPE="fyi" ;; esac
+    fi
     body="${args[*]}"
     WS=$(ws_of "$to")
     if [ -z "$WS" ]; then echo "ERR: 未知管家 $to"; exit 2; fi
@@ -96,7 +114,7 @@ PY
     ts=$(date '+%Y%m%d-%H%M%S')
     f="$WS/inbox/${ts}-${SELF}.md"
     {
-      echo "# 来自 ${SELF} · $(date '+%F %T') · PRIO:${PRIO}"
+      echo "# 来自 ${SELF} · $(date '+%F %T') · PRIO:${PRIO} · TYPE:${TYPE}"
       echo
       echo "$body"
     } > "$f"

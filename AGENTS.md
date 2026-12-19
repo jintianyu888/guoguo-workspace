@@ -303,6 +303,13 @@
 - 处置口径：L5/L4 立刻处理（L4 当天闭环）；L3 当天；L2 半价窗；L1 观察。细则 docs/告警分级-20261219.md（R83 机核）。
 - 告警仍只走果果警告（🚨 消息自动 alert→webhook），维护管家只收通告报告，不收警报。
 
+## 跨管家协调机制（2026-12-19 主公批准 · 硬性）
+- **发任务必须带类型**：`bash tools/agent-msg.sh send <管家> "<正文>" --type=task`（要对方做事）；回信 `--type=reply`；普通通知 `--type=fyi`（默认）。只有 `TYPE:task` 会被协调器接单建账，别靠正文里写「请/帮忙」赌别人看懂。
+- **ack ≠ 完成**：ack 只表示「已读、停止催办」；任务关闭必须在 tasks.db 标 done 并回执。
+- **协调器**：`tools/coord-tick.py` 每 5 分钟（oc-coord-tick.timer，零 token）扫全部管家 inbox——TYPE:task 未 ack 自动进 `state/coord/coord.db` + tasks.db 建条（owner=收件人）；HIGH 15 分钟 / 普通 2 小时未 ack 催办；4 倍阈值升级 L3 告警；台账 `state/coord/`（R84 机核）。
+- **禁止只在自己对话里说「已发给某管家」**：跨管家请求一律走 agent-msg，发完拿 `agent-msg.sh status <对方> <文件名>` 的 acked 才算回执。
+- **共享记忆库**：`python3 tools/brain.py search "<关键词>"`（所有管家可查已审条目）；写：`brain.py add <scope> <标题> <正文...> --by <自己>`（非 main 默认进 __pending 等 main 审）。scope: profile/preference/lesson/ops/domain。只放跨管家有用结论，禁放凭据与原文流水。
+
 ## 管家之间的固定联络渠道（2026-10-31 主公令）
 - **统一入口**：`bash /home/j/.openclaw/workspace/tools/agent-msg.sh`（不依赖网关会话，会话卡死也能用）
 - **主区管家 id = `main`**；其余见 `bash tools/agent-msg.sh whoami`（36 个，含 model / backup / maint / security）
