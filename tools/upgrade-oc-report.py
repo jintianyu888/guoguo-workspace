@@ -115,9 +115,9 @@ def gateway_rss():
         return 0
 
 
-def main_points(text):
+def main_points(text, ver=None):
     try:
-        return UC.main_points(text)
+        return UC.main_points(text, ver)
     except Exception:
         return []
 
@@ -135,7 +135,7 @@ def score_now(to, post_text, integrity_ok, agents, cron, snapshot, health, notes
     up += 10 if agents >= 30 and cron >= 90 else 0
     up += 10 if snapshot and os.path.isdir(snapshot) else 0
     health_score = stable + data + up
-    mp = main_points(notes_text)
+    mp = main_points(notes_text, to)
     reg = regression_hits(notes_text)
     v = min(5, len(mp)) - 2 * reg
     v = max(-5, min(5, v))
@@ -177,6 +177,7 @@ def write_total_doc(score, rec, known):
            "- 2026-09-20 至 2026-12-06 的升级记录分散在 upgrade-ledger.jsonl / upgrade-history.md，"
            "多数缺升级前后指标，故不补算分数，只列有据可查的尝试。",
            "- 从 2026-12-07 起，每次升级成功/失败都会自动生成本报告并追加一行评分。",
+           "- 版本影响分 V 是「命中关注面条数」规则分档（≥5 条即 +5），只表示本版触及了哪些我们关心的面，不代表两版差异大小。",
            "- 完整单次报告在 state/reports/upgrade-report-<版本>-<时间>.md。", ""]
     open(TOTAL_DOC, "w", encoding="utf-8").write("\n".join(md))
 
@@ -326,7 +327,7 @@ def generate(frm, to, append_score=True):
 检查：health={health}｜agents={agents}｜cron={cron}｜插件={plugins or '未采集'}｜兼容自检 {'PASS' if 'PASS' in post_text else '未采集'}
 【重点】
 {mp_text}
-评分：健康 {hscore}/100｜本次影响 {vscore:+d}｜总分 {total}｜较基准 {baseline_delta:+d}｜较上次 {delta:+d}
+评分：健康 {hscore}/100｜本次影响 {vscore:+d}（命中关注面 {len(mp)} 条，回归词 {reg} 处）｜总分 {total}｜较基准 {baseline_delta:+d}｜较上次 {delta:+d}
 报告：{path}
 总账：docs/系统升级总账.md"""
     sp = os.path.join(REPORTS, f"upgrade-report-{to}.summary.txt")

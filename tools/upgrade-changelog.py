@@ -33,17 +33,17 @@ IMPACT_RULES = [
     (r"sandbox|exec|tool", "工具执行：影响 exec 白名单与子代理"),
 ]
 
-# 主公版重点：不按 PR 逐条翻译，只归纳「他会感知到什么」
+# 主公版重点（2026-12-19 重做）：只用本版 CHANGELOG 原文条目，标签只标关注面，不再输出固定句子
 MAIN_RULES = [
-    (r"fallback|stall|rate limit|retry|duplicate command", "模型卡住会自动换备用、限流后不重复执行，任务更少中断，也少花重复调用的钱。"),
-    (r"stop targets|queued|pending message|interrupt", "Stop 只停当前回合，排队消息不丢，中断后不用重发。"),
-    (r"session history|long-chat|compaction|context window|acp history|checkpoint", "重开会话和长对话压缩后更容易接上，长任务不容易丢上下文。"),
-    (r"feishu|slack|thread|topic", "飞书话题固定在同一会话，长消息异常不再卡网关，主通道更稳。"),
-    (r"plugin install|plugin id|approval|allowlist|permission|role", "插件安装要审批、权限和白名单更严，撤销后立即失效，安全面收紧。"),
-    (r"windows|reinstall|doctor|upgrade handoff", "Windows 升级/重装后更能自恢复，不容易出现升完打不开。"),
-    (r"database|sqlite|backup|rollback", "数据库和备份链更稳，升级失败后的恢复路径更可靠。"),
-    (r"automation|background run|cron|scheduled", "定时任务跨上下文压缩继续跑，后台任务更可控。"),
-    (r"voice|talk|speech|transcri", "语音/通话相关改进（我们目前不是主力场景）。"),
+    (r"fallback|rate limit|usage limit|retry|quota|throttl", "模型/限流"),
+    (r"stop targets|queued message|pending message|interrupt(s|ed)? (a |the )?(turn|run)|stop button", "Stop/排队"),
+    (r"compaction|context window|long-chat|session history|checkpoint", "会话/压缩"),
+    (r"feishu|slack|discord|telegram|whatsapp|chat thread", "聊天通道"),
+    (r"plugin (install|id|approval)|allowlist", "插件/权限"),
+    (r"windows|reinstall|upgrade handoff", "Windows"),
+    (r"database|sqlite|backup|rollback", "数据库/备份"),
+    (r"automation|cron|scheduled", "定时任务"),
+    (r"voice|talk|speech|transcri", "语音"),
 ]
 
 
@@ -100,13 +100,79 @@ def impacts(text):
     return hits
 
 
-def main_points(text):
-    hits = []
-    low = text.lower()
-    for pat, desc in MAIN_RULES:
-        if re.search(pat, low) and desc not in hits:
-            hits.append(desc)
-    return hits[:6]
+HIST = os.path.join(WS, "state/upgrade/main-points-history.json")
+
+
+def _load_hist():
+    try:
+        return json.load(open(HIST, encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_hist(hist):
+    try:
+        os.makedirs(os.path.dirname(HIST), exist_ok=True)
+        tmp = HIST + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(hist, f, ensure_ascii=False, indent=0)
+        os.replace(tmp, HIST)
+    except Exception:
+        pass
+
+
+def _norm_bullets(text):
+    """只取「这版改了什么」段的原始 bullet；没有该段才扫全文。"""
+    m = re.search(r"^##\s*这版改了什么[^\n]*\n(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    body = m.group(1) if m else text
+    out = []
+    for ln in body.splitlines():
+        s = ln.strip()
+        if s.startswith("- "):
+            b = re.sub(r"\s+", " ", s[2:]).strip()
+            if b and b not in out:
+                out.append(b)
+    return out
+
+
+def _labels(b):
+    return [label for pat, label in MAIN_RULES if re.search(pat, b, re.I)]
+
+
+def _jaccard(a, b):
+    ta = set(re.findall(r"[a-z0-9]{3,}", a.lower()))
+    tb = set(re.findall(r"[a-z0-9]{3,}", b.lower()))
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / len(ta | tb)
+
+
+def main_points(text, ver=None):
+    """本版真实条目为准：命中规则的原始 bullet → 【关注面】原文；跨版近重复项降权。"""
+    bl = _norm_bullets(text)
+    if not bl:
+        return []
+    hist = _load_hist()
+    old = [b for v, bs in hist.items() if v != ver for b in bs]
+    scored = []
+    for i, b in enumerate(bl):
+        labs = _labels(b)
+        if not labs:
+            continue
+        dup = any(_jaccard(b, o) >= 0.8 for o in old)
+        scored.append((0 if dup else 1, len(labs), -i, b, labs[0]))
+    if not scored:
+        return []
+    scored.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    picked = scored[:6]
+    out = []
+    for _, _, _, b, lab in picked:
+        snip = b if len(b) <= 120 else b[:118].rstrip() + "…"
+        out.append(f"【{lab}】{snip}")
+    if ver:
+        hist[ver] = [b for _, _, _, b, _ in picked]
+        _save_hist(hist)
+    return out
 
 
 def main():
@@ -125,9 +191,12 @@ def main():
     if not sec:
         print(f"WARN 本地 CHANGELOG 没有 {ver} 段（该版本可能只带 12.2 记录）")
         return 1
+    if not sec.strip():
+        print(f"ERR 本地 CHANGELOG 的 {ver} 段为空，拒绝生成空简报")
+        return 2
     bl = bullets(lines)
     imp = impacts(sec)
-    mp = main_points(sec)
+    mp = main_points(sec, None if do_print else ver)
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     md = [f"# 升级变更与影响 — OpenClaw {ver}", "", f"生成：{ts}　来源：{CL}", ""]
     md.append("## 主公重点（自动归纳）")
