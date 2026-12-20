@@ -222,6 +222,23 @@ def generate(frm, to, append_score=True):
     cron = int(cm.group(1)) if cm else 0
     plugins = int(pm.group(1)) if pm else 0
     integ, integ_line = last_integrity()
+    # 2026-12-20 修：备份完整性标年龄，超 24h 标「旧包验收」
+    _mage = re.search(r"(\d+)\s*h", integ_line or "")
+    integ_age = int(_mage.group(1)) if _mage else 0
+    integ_stale = (integ == "PASS" and integ_age > 24)
+    # 2026-12-20 修：doctor 结果必须进检查区（此前 rc=1 只留在时间线一行，报告仍报 PASS）
+    doc_rc = None
+    doc_fail = ""
+    for _ln in lines:
+        _m2 = re.search(r"doctor rc=(\d+)", _ln)
+        if _m2:
+            doc_rc = int(_m2.group(1))
+    if doc_rc not in (None, 0):
+        for _ln in lines:
+            if "Failing check" in _ln or "Doctor stopped" in _ln or "doctor 非零" in _ln:
+                doc_fail = _ln.split("]", 1)[-1].strip()[:240]
+                break
+    doc_state = "未采集" if doc_rc is None else ("PASS" if doc_rc == 0 else f"FAIL（rc={doc_rc}）")
     snap = ""
     for ln in lines:
         if "快照数据库" in ln:
@@ -259,9 +276,9 @@ def generate(frm, to, append_score=True):
           f"- 磁盘可用：{disk or '未采集'}G",
           f"- 预检：{'通过' if any('upgrade-preflight.sh 通过' in x for x in lines) else '未采集/未通过'}",
           f"- 四库快照：{snap or '未采集'}",
-          f"- 备份完整性：{integ}（{(integ_line or '未采集')[:160]}）", "",
+          f"- 备份完整性：{integ}{'（⚠ 旧包，超 24h）' if integ_stale else ''}（{(integ_line or '未采集')[:160]}）", "",
           "## 二、升级过程（日志时间线）", ""]
-    keys = ("预检", "快照", "停止网关", "npm i -g", "安装后版本", "doctor rc=", "启动网关", "health=", "清单：", "稳定自检", "兼容自检", "版本对账", "升级结束")
+    keys = ("预检", "快照", "停止网关", "npm i -g", "安装后版本", "doctor --fix", "doctor rc=", "doctor 非零", "Failing check", "Doctor stopped", "other OpenClaw processes", "启动网关", "health=", "清单：", "稳定自检", "兼容自检", "版本对账", "升级结束")
     for ln in lines:
         if not re.match(r"^\[\d{4}-\d{2}-\d{2}", ln):
             continue
@@ -274,6 +291,7 @@ def generate(frm, to, append_score=True):
            f"- 版本：{cur or '未采集'}（目标 {to}）",
            f"- agents={agents}｜cron={cron}｜plugins={plugins or '未采集'}",
            f"- 兼容自检：{'PASS' if 'PASS' in post_text else '未采集/FAIL'}（{os.path.basename(post) if post else '无文件'}）",
+           f"- doctor：{doc_state}{('｜' + doc_fail) if doc_fail else ''}",
            f"- 网关 RSS：{rss or '未采集'} MB｜根分区可用：{disk or '未采集'}G", "",
            "## 四、这版变化（重点 / 主要变化 / 影响面）", "", "### 主公重点", "", mp_text, "", "### 主要变化（前 8 条）", ""]
     sec = re.search(r"## 这版改了什么[^\n]*\n(.*?)(?=\n## |\Z)", notes_text, re.S)
@@ -288,7 +306,7 @@ def generate(frm, to, append_score=True):
         md.append("- 未采集")
     md += ["", "## 五、系统评分", "",
            f"- 健康分 H：{hscore}/100（稳定 {stable}/40 + 数据 {data}/30 + 升级完整性 {up}/30）",
-           f"- 版本影响分 V：本次 {vscore:+d}（历史累计 {total - hscore:+d}；重点命中 {len(mp)} 项，回归词 {reg} 处）",
+           f"- 版本影响分 V：本次 {vscore:+d}{'（封顶：命中≥5 面）' if vscore >= 5 else ''}（历史累计 {total - hscore:+d}；重点命中 {len(mp)} 项，回归词 {reg} 处）",
            f"- 系统总分：{total}（上线基准 100，较基准 {baseline_delta:+d}；较上次 {delta:+d}）", "",
            "## 六、系统总账（至今）", "",
            ]
@@ -323,8 +341,8 @@ def generate(frm, to, append_score=True):
 
     summary = f"""📋 升级报告 {frm} → {to}
 结果：{result}｜{start or '未采集'} → {end or '未采集'}（{duration_text(start, end)}）
-准备：磁盘 {disk or '未采集'}G｜预检通过｜四库快照｜备份完整性 {integ}
-检查：health={health}｜agents={agents}｜cron={cron}｜插件={plugins or '未采集'}｜兼容自检 {'PASS' if 'PASS' in post_text else '未采集'}
+准备：磁盘 {disk or '未采集'}G｜预检通过｜四库快照｜备份完整性 {integ}{'（⚠旧包）' if integ_stale else ''}
+检查：health={health}｜agents={agents}｜cron={cron}｜插件={plugins or '未采集'}｜兼容自检 {'PASS' if 'PASS' in post_text else '未采集'}｜doctor {doc_state}
 【重点】
 {mp_text}
 评分：健康 {hscore}/100｜本次影响 {vscore:+d}（命中关注面 {len(mp)} 条，回归词 {reg} 处）｜总分 {total}｜较基准 {baseline_delta:+d}｜较上次 {delta:+d}

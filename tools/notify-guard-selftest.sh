@@ -119,5 +119,21 @@ ck "T8a-one-digest" "$(printf '%s' "$out" | grep -c '静默窗补发')" "1"
 ck "T8b-all5-in-digest" "$(printf '%s' "$out" | grep -o '队列消息' | wc -l)" "5"
 ck "T8c-dry-keeps-queue" "$(ls "$TQ"/*.json 2>/dev/null | wc -l)" "5"
 
-echo "RESULT pass=$PASS fail=$FAIL"
+# T9 2026-12-20：digest 级不占刷屏额度、不与 normal 共享去重、静音中可放行
+reset
+d1=$(first "$($G --agent main --script node-watch.sh --level digest --text 'digest 甲' 2>/dev/null)")
+d2=$(first "$($G --agent main --script node-watch.sh --level digest --text 'digest 乙' 2>/dev/null)")
+d3=$(first "$($G --agent main --script node-watch.sh --level digest --text 'digest 丙' 2>/dev/null)")
+d4=$(first "$($G --agent main --level normal --text '重启回执' 2>/dev/null)")
+ck "T9a" "$d1" "allow"; ck "T9b" "$d2" "allow"; ck "T9c" "$d3" "allow"; ck "T9d-normal-after-digest" "$d4" "allow"
+reset
+x1=$(first "$($G --agent main --level digest --text '同一句' 2>/dev/null)")
+x2=$(first "$($G --agent main --level normal --text '同一句' 2>/dev/null)")
+ck "T9e-digest-then-normal" "$x1/$x2" "allow/allow"
+reset
+for w in 一 二 三 四; do $G --agent main --level normal --text "刷屏 $w" >/dev/null 2>&1; done
+m1=$(first "$($G --agent main --level digest --text '静音中 digest' 2>/dev/null)")
+ck "T9f-digest-while-muted" "$m1" "allow"
+
+ echo "RESULT pass=$PASS fail=$FAIL"
 [ "$FAIL" = "0" ]

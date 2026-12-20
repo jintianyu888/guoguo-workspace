@@ -291,7 +291,7 @@ def main():
         ag["day"] = today
         ag["day_count"] = 0
 
-    if ag.get("muted_until", 0) > now and level not in ("alert", "important"):
+    if ag.get("muted_until", 0) > now and level not in ("alert", "important", "digest"):
         ag["suppressed"] = ag.get("suppressed", 0) + 1
         defer(bucket, level, "mute", a.text)
         save(d)
@@ -302,8 +302,29 @@ def main():
 
     ev = [e for e in ag["events"] if now - e[0] < DEDUP_WINDOW]
     fp = fingerprint(a.text, strict=(level == "important"))
+
+    # 2026-12-20 fix: digest 级只入汇总队列、不即时推送：保留 6h 去重（只与 digest 去重，键加 D: 隔离），
+    # 不计刷屏/日配额、静音中也放行——修 08:00 节点离线 digest 把重启回执 normal 静音的根因。
+    if level == "digest":
+        dfp = "D:" + fp
+        if any(e[1] == dfp for e in ev if len(e) > 2 and e[2] == "digest"):
+            ag["events"] = ev
+            ag["suppressed"] = ag.get("suppressed", 0) + 1
+            save(d)
+            print("dedup")
+            print("BUCKET=" + bucket)
+            print("6 小时内同内容 digest 已入队，本次丢弃")
+            return 0
+        ev.append([now, dfp, "digest"])
+        ag["events"] = ev
+        save(d)
+        print("allow")
+        print("BUCKET=" + bucket)
+        print("digest 入汇总队列，不占即时通知额度")
+        return 0
+
     for e in ev:
-        if e[1] == fp:
+        if e[1] == fp and not (len(e) > 2 and e[2] == "digest"):
             ag["events"] = ev
             ag["suppressed"] = ag.get("suppressed", 0) + 1
             save(d)
@@ -317,7 +338,7 @@ def main():
         hourly = 0
         for k, v in d["agents"].items():
             if k.startswith("sys:"):
-                hourly += sum(1 for e in v.get("events", []) if now - e[0] < 3600)
+                hourly += sum(1 for e in v.get("events", []) if now - e[0] < 3600 and not (len(e) > 2 and e[2] == "digest"))
         if hourly >= GLOBAL_SYS_HOURLY_CAP:
             ag["suppressed"] = ag.get("suppressed", 0) + 1
             defer(bucket, level, "global-sys-cap", a.text)
@@ -376,7 +397,7 @@ def main():
         return 0
 
     cap = daily_cap(bucket)
-    if mute is None and ag["day_count"] > cap and level not in ("alert", "important"):
+    if mute is None and ag["day_count"] > cap and level not in ("alert", "important", "digest"):
         ag["suppressed"] = ag.get("suppressed", 0) + 1
         defer(bucket, level, "quota", a.text)
         log_burst({"at": time.strftime("%FT%T"), "agent": bucket, "reason": "quota",

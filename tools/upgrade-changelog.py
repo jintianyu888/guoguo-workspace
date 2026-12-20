@@ -26,8 +26,8 @@ IMPACT_RULES = [
     (r"database|sqlite|wal", "数据库：影响 state 库、损坏恢复与写探针"),
     (r"memory|retain|leak", "内存：影响网关 RSS 增长与重启频率"),
     (r"backup", "备份：影响归档链路（11.12 曾出现 backup create 挂死）"),
-    (r"cron|schedule|timer", "调度：影响 103 个定时任务"),
-    (r"plugin", "插件：影响 95 个已加载插件"),
+    (r"cron|schedule|timer", "调度：影响定时任务"),
+    (r"plugin", "插件：影响已加载插件"),
     (r"windows|node|paired|tailscale", "节点/Windows：影响 B/C/D 机与配对"),
     (r"provider|z.ai|zai|deepseek|openai|anthropic|model", "模型供应商：影响主链与顾问位"),
     (r"sandbox|exec|tool", "工具执行：影响 exec 白名单与子代理"),
@@ -167,8 +167,8 @@ def main_points(text, ver=None):
     picked = scored[:6]
     out = []
     for _, _, _, b, lab in picked:
-        snip = b if len(b) <= 120 else b[:118].rstrip() + "…"
-        out.append(f"【{lab}】{snip}")
+        # 2026-12-20 修：不再截断（曾 120 字切一半，主公读不到完整意思）
+        out.append(f"【{lab}】{b}")
     if ver:
         hist[ver] = [b for _, _, _, b, _ in picked]
         _save_hist(hist)

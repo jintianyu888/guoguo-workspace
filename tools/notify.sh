@@ -35,7 +35,7 @@ fi
 # 级别：--alert/--p0 在闸门前就解析（修旧 bug：CLI --alert 曾被当 normal）；NOTIFY_IMPORTANT=1 → important（只认显式标记）
 _G_LEVEL="normal"
 for _ga in "$@"; do
-  case "$_ga" in --alert|--p0) NOTIFY_ALERT=1; _G_LEVEL="alert" ;; esac
+  case "$_ga" in --alert|--p0) NOTIFY_ALERT=1; _G_LEVEL="alert" ;; --digest) NOTIFY_DIGEST=1 ;; esac
 done
 # 2026-12-19 主公令：告警就是告警的事——带 🚨 / 告警｜ 的一律走果果警告(webhook)，不许混进维护管家通道
 case "$*" in
@@ -51,6 +51,11 @@ if [ -n "$_ALV" ] || [ "${NOTIFY_ALERT:-0}" = "1" ] || [ "${NOTIFY_IMPORTANT:-0}
 fi
 [ "${NOTIFY_ALERT:-0}" = "1" ] && _G_LEVEL="alert"
 if [ "$_G_LEVEL" = "normal" ] && [ "${NOTIFY_IMPORTANT:-0}" = "1" ]; then _G_LEVEL="important"; fi
+# 2026-12-20 fix: --digest 只入 21:00 汇总队列，不即时推送 → 不占刷屏额度（曾把 08:00 重启回执静音）
+if [ "${NOTIFY_DIGEST:-0}" = "1" ]; then
+  [ "$_G_LEVEL" = "alert" ] && { echo "notify.sh: --digest 与 --alert 不能同用" >&2; exit 2; }
+  _G_LEVEL="digest"
+fi
 _G_OUT="$(python3 /home/j/.openclaw/workspace/tools/notify-guard.py --agent "$_G_AGENT" --script "$_G_SRC" --level "$_G_LEVEL" --text "$*" 2>/dev/null)"
 _G_ACTION="$(printf '%s\n' "$_G_OUT" | head -n1)"
 _G_BUCKET="$(printf '%s\n' "$_G_OUT" | sed -n 's/^BUCKET=//p' | head -n1)"
