@@ -89,7 +89,7 @@ def log(msg):
 
 # ── SQLite ──
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.execute("""CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY,
         timestamp TEXT NOT NULL,
@@ -116,12 +116,15 @@ def log_event(conn, person, action, channel, confidence=0.0, snapshot="", note="
 
 # ── 人脸识别库 ──
 _app = None
+_app_lock = threading.Lock()
 def app():
     global _app
     if _app is None:
-        from insightface.app import FaceAnalysis
-        _app = FaceAnalysis(name="antelopev2", providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-        _app.prepare(ctx_id=0, det_size=(1024, 1024))
+        with _app_lock:
+            if _app is None:
+                from insightface.app import FaceAnalysis
+                _app = FaceAnalysis(name="antelopev2", providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+                _app.prepare(ctx_id=0, det_size=(640, 640))
     return _app
 
 def load_db():
@@ -565,6 +568,7 @@ def main():
         notify("⚠️ 安保监控启动但人脸库为空，当前只能检测陌生人。需要先跑 NVR 录像扫描建库。")
 
     ch_list = [c.strip() for c in args.channels.split(",")]
+    app()  # 2026-12-20 预热单例，避免 9 线程并发各载一份模型（OOM）
     threads = []
     for ch in ch_list:
         info = CHANNELS.get(ch, {"type": "unknown"})
