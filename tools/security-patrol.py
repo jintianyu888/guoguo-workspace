@@ -427,7 +427,7 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                 v = norm(f.embedding)
                 name, conf = identify(v, labels, samples)
                 person = name or "unknown_%03d" % (hash(f.embedding.tobytes()) % 1000)
-                key = "%s_%s" % (person, ch_id)
+                key = ("%s_%s" % (person, ch_id)) if name else ("unknown_%s" % ch_id)
 
                 # 冷却
                 if now - cooldowns.get(key, 0) < COOLDOWN:
