@@ -11,7 +11,9 @@ import json,subprocess,sys,re
 DOC='/home/j/.openclaw/workspace/docs/时间表与窗口规则-20261031.md'
 def jobs():
     out=subprocess.run(['openclaw','cron','list','--json'],capture_output=True,text=True,cwd='/home/j/.openclaw').stdout
-    d=json.loads(out); return d.get('jobs',d) if isinstance(d,dict) else d
+    d=json.loads(out); d=d.get('jobs',d) if isinstance(d,dict) else d
+    # 2026-12-20 修：网关忙时 openclaw 可能吐 JSON 字符串/错误体，原样返回导致 'str' object has no attribute 'get' 假红
+    return [x for x in d if isinstance(x,dict)] if isinstance(d,list) else []
 def parse(expr):
     p=expr.split()
     if len(p)<2: return None

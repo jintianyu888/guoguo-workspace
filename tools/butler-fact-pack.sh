@@ -20,7 +20,18 @@ mkdir -p "$WS/state/self-review"
   echo "## 磁盘"
   df -h / /mnt/x /mnt/d /mnt/e /mnt/h 2>/dev/null | awk 'NR==1 || /^\/dev/ {print}' | head -8
   echo "## cron 错误任务"
-  openclaw cron list --json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);js=d.get('jobs',d);e=[j.get('name') for j in js if j.get('enabled') and j.get('lastRunStatus')=='error'];print(chr(10).join(e[:6]) or '无')" 2>/dev/null || echo '采集失败'
+  # 2026-12-20 修：5 家 12:20 同时跑 openclaw cron list --json，网关忙时 4 家「采集失败」→ 加重试+超时
+  _CJ=""
+  for _try in 1 2 3; do
+    _CJ=$(timeout 60 openclaw cron list --json 2>/dev/null) || _CJ=""
+    [ -n "$_CJ" ] && break
+    sleep 3
+  done
+  if [ -n "$_CJ" ]; then
+    printf '%s' "$_CJ" | python3 -c "import json,sys;d=json.load(sys.stdin);js=d.get('jobs',d);e=[j.get('name') for j in js if j.get('enabled') and j.get('lastRunStatus')=='error'];print(chr(10).join(e[:6]) or '无')" 2>/dev/null || echo '采集失败'
+  else
+    echo '采集失败'
+  fi
   echo "## 今日在办"
   python3 /home/j/.openclaw/workspace/tools/tasks-db.py list 2>/dev/null | grep -E '\[(pending|in_progress)' | head -8
   case "$A" in
