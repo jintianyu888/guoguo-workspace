@@ -18,8 +18,11 @@ fi
 # 9p/Windows 盘（/mnt/*）读大文件时 D 态是正常等待，不再报警
 STUCK=""
 for p in $(ps -eo stat=,pid=,comm= --no-headers 2>/dev/null | awk '$1 ~ /^D/ && $3 !~ /^\[/ {print $2}'); do
-  W1=$(cat /proc/$p/wchan 2>/dev/null)
-  C1=$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)
+  case "$p" in ''|*[!0-9]*) continue ;; esac
+  [ -d "/proc/$p" ] || continue
+  W1=$(cat "/proc/$p/wchan" 2>/dev/null)
+  C1=$(cat "/proc/$p/cmdline" 2>/dev/null | tr '\0' ' ')
+  [ -z "$W1" ] && [ -z "$C1" ] && continue
   case "$W1" in *p9*|*v9fs*|*9p*|*rpc*) continue ;; esac
   case "$C1" in *"/mnt/"*) continue ;; esac
   CT=$(awk '/^voluntary_ctxt_switches/{print $2}' /proc/$p/status 2>/dev/null)
@@ -29,7 +32,7 @@ for p in $(ps -eo stat=,pid=,comm= --no-headers 2>/dev/null | awk '$1 ~ /^D/ && 
   STUCK="$STUCK $p"
 done
 if [ -n "$STUCK" ]; then
-  NAMES=$(for p in $STUCK; do printf '%s(%s) ' "$p" "$(cat /proc/$p/comm 2>/dev/null)"; done)
+  NAMES=$(for p in $STUCK; do printf '%s(%s) ' "$p" "$(cat "/proc/$p/comm" 2>/dev/null || echo gone)"; done)
   ISSUE="$ISSUE 真卡死候选:${NAMES};"
 fi
 
