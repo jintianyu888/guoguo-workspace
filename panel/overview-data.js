@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-20 13:54:58",
+ "generated_at": "2026-12-20 14:55:01",
  "domains": {
   "服务": {
    "level": "ok",
@@ -17,7 +17,7 @@ window.__GV={
    "headline": "逾期 0",
    "details": [
     "未完成 1（等你 0）· 逾期 0",
-    "定时任务 24h 318 跑 3 败 = 99.1%"
+    "定时任务 24h 319 跑 3 败 = 99.1%"
    ],
    "source": "tasks.db+cron_run_receipts",
    "name": "任务"
@@ -35,14 +35,14 @@ window.__GV={
    "name": "资金"
   },
   "存储": {
-   "level": "ok",
-   "headline": "最紧 根盘 87%",
+   "level": "warn",
+   "headline": "最紧 D 93%",
    "details": [
-    "根盘 用 87%（余 137691608 KB）",
-    "D 用 66%（余 226174180 KB）",
+    "根盘 用 87%（余 137682472 KB）",
+    "D 用 93%（余 50942888 KB）",
     "E 用 53%（余 1857533100 KB）",
     "H 用 65%（余 1400641372 KB）",
-    "NAS 用 85%（余 898292264 KB）",
+    "NAS 用 85%（余 898292240 KB）",
     "最新归档 2026-12-19T01-03-04.212+08（1.3 天前）"
    ],
    "source": "df+归档 mtime",
@@ -53,9 +53,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 9.3 小时前",
+    "NVR 日扫 日志 10.3 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 1.6 小时前",
+    "新闻 日志 2.6 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
@@ -74,7 +74,9 @@ window.__GV={
  },
  "summary": {
   "bad": [],
-  "warn": [],
-  "verdict": "ok"
+  "warn": [
+   "存储"
+  ],
+  "verdict": "warn"
  }
 };
