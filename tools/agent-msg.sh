@@ -138,7 +138,14 @@ PY
   list)
     to="${1:?收件人}"; WS=$(ws_of "$to")
     [ -d "$WS/inbox" ] || { echo "空"; exit 0; }
-    ls -1 "$WS/inbox" 2>/dev/null | grep -v '^.' | head -20
+    n=0
+    for f in "$WS"/inbox/*; do
+      [ -e "$f" ] || continue
+      b="${f##*/}"
+      case "$b" in .*|_*) continue;; esac
+      printf '%s\n' "$b"
+      n=$((n+1)); [ "$n" -ge 20 ] && break
+    done
     ;;
   read)
     to="${1:?收件人}"; f="${2:?文件名}"; WS=$(ws_of "$to")

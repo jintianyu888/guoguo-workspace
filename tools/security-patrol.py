@@ -220,6 +220,7 @@ presence = {}
 # person -> last_event_ts（用于冷却）
 cooldowns = {}
 COOLDOWN = 60  # 同人同通道 60 秒内不重复告警
+STRANGER_NOTIFY = os.environ.get("PATROL_STRANGER_NOTIFY", "0") == "1"  # 2026-12-20 主公令：陌生人只记录不推送，人物活动保留播报
 
 def _jpeg_size(data):
     """从 JPEG 头解析 (宽, 高)，失败返回 (0, 0)。不依赖解码库。"""
@@ -419,7 +420,7 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                             # 超过 30 秒没看到 → 记录离开
                             duration = int(now - st["since_ts"])
                             ts = log_event(conn, person, "leave", ch_name, 0.0, note="停留%ds" % duration)
-                            notify("📤 %s 离开 %s（停留 %s）" % (person, ch_name, fmt_duration(duration)))
+                            notify("📤 %s %s 离开 %s（停留 %s）" % (time.strftime("%H:%M"), person, ch_name, fmt_duration(duration)))
                             del presence[person]
                 continue
 
@@ -447,20 +448,23 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                 if name is None:
                     # 陌生人
                     ts = log_event(conn, person, "stranger", ch_name, conf, snap_path)
-                    notify("🔴 陌生人出现在 %s（%.2f）抓拍已存档" % (ch_name, conf))
+                    if STRANGER_NOTIFY:
+                        notify("🔴 陌生人出现在 %s（%.2f）抓拍已存档" % (ch_name, conf))
+                    else:
+                        log("陌生人已记录(静音): %s %.2f" % (ch_name, conf))
                 else:
                     # 已知人物
                     if ch_type == "door":
                         # 门口 → 判断进/出
                         ts = log_event(conn, person, "enter", ch_name, conf, snap_path)
-                        notify("🚪 %s 从 %s 进入（%.2f）" % (person, ch_name, conf))
+                        notify("🚪 %s %s 从 %s 进入（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                         presence[person] = {"room": "（刚进门）", "since_ts": now, "last_seen_ts": now, "channel": ch_name}
                     else:
                         # 房间 → 更新停留
                         if person not in presence or presence[person]["room"] != ch_name:
                             # 新进入此房间
                             ts = log_event(conn, person, "present", ch_name, conf, snap_path)
-                            notify("📍 %s 在 %s（%.2f）" % (person, ch_name, conf))
+                            notify("📍 %s %s 在 %s（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                             presence[person] = {"room": ch_name, "since_ts": now, "last_seen_ts": now, "channel": ch_name}
                         else:
                             # 同房间续留，更新 last_seen
