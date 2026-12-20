@@ -395,6 +395,13 @@ if [ "$SENT" != "1" ]; then
             FAILED=0
           fi
         fi;;
+      *"does not support action send"*|*"no Gateway listener"*|*"could not complete message.action"*)
+        # 2026-12-20 修（反复故障：08:00 重启窗 08:01-08:10 feishu 外发连败 4 天）：
+        # 网关刚起/未就绪时 CLI 报 INVALID_REQUEST；改为入队，由 notify-flush 补发（重启窗收尾也会立刻 flush）
+        if enqueue; then
+          echo "$(date '+%F %T') notify failed → 已入队待补发（网关未就绪）: ${MSG:0:60}" >> /home/j/.openclaw/workspace/state/notify-fail.log
+          FAILED=0
+        fi;;
     esac
   fi
   rm -f "$_ef"

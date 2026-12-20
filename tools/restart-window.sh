@@ -183,6 +183,8 @@ fi
 # 5.5) 恢复/失败通知 + 清状态
 if [ "$H" = "200" ]; then
   NOTIFY_ACCOUNT=default notify "【已恢复】网关已重新上线（health 200），服务正常，可以正常用了。"
+  # 2026-12-20：补发重启窗内因网关未就绪入队的通知
+  timeout 120 bash "$W/tools/notify-flush.sh" >/dev/null 2>&1 || true
 else
   NOTIFY_ACCOUNT=default notify "【重启后异常】网关 health=$H，看门狗与自救已介入。"
 fi
