@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-22 04:54:47",
+ "generated_at": "2026-12-22 05:54:59",
  "domains": {
   "服务": {
    "level": "ok",
@@ -17,17 +17,17 @@ window.__GV={
    "headline": "逾期 0",
    "details": [
     "未完成 1（等你 0）· 逾期 0",
-    "定时任务 24h 329 跑 5 败 = 98.5%"
+    "定时任务 24h 328 跑 3 败 = 99.1%"
    ],
    "source": "tasks.db+cron_run_receipts",
    "name": "任务"
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥296.95",
+   "headline": "deepseek ¥296.91",
    "details": [
-    "deepseek 可用 296.95",
-    "快照 0.3 小时前",
+    "deepseek 可用 296.91",
+    "快照 0.1 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
    ],
@@ -38,24 +38,24 @@ window.__GV={
    "level": "warn",
    "headline": "最紧 NAS 93%",
    "details": [
-    "根盘 用 65%（余 355405852 KB）",
-    "D 用 90%（余 70414800 KB）",
-    "E 用 55%（余 1766299732 KB）",
-    "H 用 72%（余 1110306388 KB）",
-    "NAS 用 93%（余 426072228 KB）",
-    "最新归档 2026-12-21T01-02-24.019+08（0.4 天前）"
+    "根盘 用 65%（余 355433544 KB）",
+    "D 用 90%（余 70411892 KB）",
+    "E 用 55%（余 1766675844 KB）",
+    "H 用 67%（余 1314782724 KB）",
+    "NAS 用 93%（余 426072252 KB）",
+    "最新归档 2026-12-21T01-02-24.019+08（0.5 天前）"
    ],
    "source": "df+归档 mtime",
    "name": "存储"
   },
   "安防": {
-   "level": "warn",
-   "headline": "NVR 不可达",
+   "level": "ok",
+   "headline": "NVR 在线",
    "details": [
-    "NVR HTTP=0",
-    "NVR 日扫 日志 0.8 小时前",
+    "NVR HTTP=200",
+    "NVR 日扫 日志 1.8 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 9.6 小时前",
+    "新闻 日志 10.6 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
@@ -75,8 +75,7 @@ window.__GV={
  "summary": {
   "bad": [],
   "warn": [
-   "存储",
-   "安防"
+   "存储"
   ],
   "verdict": "warn"
  }
