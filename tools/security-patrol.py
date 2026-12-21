@@ -220,7 +220,41 @@ presence = {}
 # person -> last_event_ts（用于冷却）
 cooldowns = {}
 COOLDOWN = 60  # 同人同通道 60 秒内不重复告警
+_channel_cd_lock = threading.Lock()
+
+def _channel_notify_allowed(ch_id, person, conf):
+    """门口通道级跨进程冷却：60s 内同通道最多一条；仅“不同人且 conf>=HIGH_CONF_EXEMPT”豁免。"""
+    now = time.time()
+    with _channel_cd_lock:
+        data = {}
+        try:
+            with open(CHANNEL_CD_FILE, "r", encoding="utf-8") as fh:
+                d = json.load(fh)
+            if isinstance(d, dict):
+                data = {k: v for k, v in d.items() if now - float(v.get("ts", 0)) < 3600}
+        except Exception:
+            data = {}
+        last = data.get(str(ch_id)) or {}
+        age = now - float(last.get("ts", 0))
+        if age < CHANNEL_COOLDOWN:
+            exempt = (conf >= HIGH_CONF_EXEMPT and last.get("person") != person)
+            if not exempt:
+                return False
+        data[str(ch_id)] = {"ts": now, "person": person}
+        try:
+            tmp = CHANNEL_CD_FILE + ".tmp." + str(os.getpid())
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False)
+            os.replace(tmp, CHANNEL_CD_FILE)
+        except Exception:
+            pass
+        return True
 STRANGER_NOTIFY = os.environ.get("PATROL_STRANGER_NOTIFY", "0") == "1"  # 2026-12-20 主公令：陌生人只记录不推送，人物活动保留播报
+# 2026-12-21：门口低置信度只匿名播报 + 通道级冷却（防同一张脸换身份刷屏）
+LOWCONF = float(os.environ.get("PATROL_LOWCONF", "0.60"))
+HIGH_CONF_EXEMPT = float(os.environ.get("PATROL_HIGH_CONF", "0.75"))
+CHANNEL_COOLDOWN = int(os.environ.get("PATROL_CHANNEL_COOLDOWN", "60"))
+CHANNEL_CD_FILE = os.path.join(WORK_DIR, ".patrol-channel-cd.json")
 
 def _jpeg_size(data):
     """从 JPEG 头解析 (宽, 高)，失败返回 (0, 0)。不依赖解码库。"""
@@ -456,6 +490,18 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                     # 已知人物
                     if ch_type == "door":
                         # 门口 → 判断进/出
+                        if conf < LOWCONF:
+                            if not _channel_notify_allowed(ch_id, person, conf):
+                                ts = log_event(conn, person, "enter", ch_name, conf, snap_path, note="lowconf_suppressed")
+                                log("门口低置信度通知冷却跳过: %s %s %.2f" % (person, ch_name, conf))
+                                continue
+                            ts = log_event(conn, person, "enter", ch_name, conf, snap_path, note="lowconf_anonymous")
+                            notify("🚪 %s %s 有人进入（身份待确认）" % (time.strftime("%H:%M"), ch_name))
+                            continue
+                        if not _channel_notify_allowed(ch_id, person, conf):
+                            ts = log_event(conn, person, "enter", ch_name, conf, snap_path, note="channel_cooldown_suppressed")
+                            log("门口通知冷却跳过: %s %s %.2f" % (person, ch_name, conf))
+                            continue
                         ts = log_event(conn, person, "enter", ch_name, conf, snap_path)
                         notify("🚪 %s %s 从 %s 进入（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                         presence[person] = {"room": "（刚进门）", "since_ts": now, "last_seen_ts": now, "channel": ch_name}
