@@ -253,13 +253,17 @@ def event_line(now, e, start):
             rng += "-" + end.strftime("%H:%M")
     if now < start:
         st = "未开始"
+        mins = (start - now).total_seconds() / 60
+        mark = "🔴" if mins <= 60 else ("🟠" if mins <= 180 else "🟢")
     elif now <= end:
         st = "进行中"
+        mark = "🔴"
     else:
         st = "已完成"
+        mark = "✅"
     who = ("👤 " + e["owner"]) if e.get("owner") else ""
     place = (" ｜ 📍 " + e["place"]) if e.get("place") else ""
-    out = "📌 %s ｜ %s（%s）\n   %s%s" % (rng, e["title"], st, who, place)
+    out = "%s 时间：%s（%s）\n📌 %s\n   %s%s" % (mark, rng, st, e["title"], who, place)
     extras = []
     for part in (e.get("source_ref") or "").split(";"):
         p = part.strip()
