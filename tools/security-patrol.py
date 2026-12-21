@@ -506,9 +506,17 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                         notify("🚪 %s %s 从 %s 进入（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                         presence[person] = {"room": "（刚进门）", "since_ts": now, "last_seen_ts": now, "channel": ch_name}
                     else:
-                        # 房间 → 更新停留
+                        # 房间 → 高置信才记在场/播报；低置信只入账不通知、不写 presence（2026-12-21）
+                        if conf < LOWCONF:
+                            ts = log_event(conn, person, "present", ch_name, conf, snap_path, note="lowconf_suppressed")
+                            log("房间低置信度通知跳过: %s %s %.2f" % (person, ch_name, conf))
+                            continue
                         if person not in presence or presence[person]["room"] != ch_name:
                             # 新进入此房间
+                            if not _channel_notify_allowed(ch_id, person, conf):
+                                ts = log_event(conn, person, "present", ch_name, conf, snap_path, note="channel_cooldown_suppressed")
+                                log("房间通知冷却跳过: %s %s %.2f" % (person, ch_name, conf))
+                                continue
                             ts = log_event(conn, person, "present", ch_name, conf, snap_path)
                             notify("📍 %s %s 在 %s（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                             presence[person] = {"room": ch_name, "since_ts": now, "last_seen_ts": now, "channel": ch_name}
