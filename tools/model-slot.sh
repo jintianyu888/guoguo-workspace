@@ -19,6 +19,8 @@ case "${1:-}" in
 esac
 if openclaw config set agents.defaults.model --strict-json "$JSON" >>"$LOG" 2>&1; then
   echo "== $(date '+%F %T') 切到 $1 ==" >> "$LOG"
+  # 2026-12-21 R81：配置改动后 30 分钟内必须留回归记录（模型链切换=链条变更）
+  timeout 300 python3 "$W/tools/post-upgrade-regression.py" --scope core >>"$LOG" 2>&1 || true
 else
   echo "== $(date '+%F %T') 切换失败 ($1) ==" >> "$LOG"; exit 1
 fi

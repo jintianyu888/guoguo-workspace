@@ -113,6 +113,25 @@ def gaps():
     print('  长任务合计 %.0f 分钟' % total)
 
 
+def dayset(expr):
+    """expr 的星期字段（'*' 视为每天）；解析不了按每天算"""
+    parts = (expr or "").split()
+    if len(parts) < 5: return set(range(7))
+    f = parts[4]
+    if f in ("*", "0-6", "1-7", "0-7"): return set(range(7))
+    out = set()
+    for seg in f.split(","):
+        try:
+            if "-" in seg:
+                a, b = seg.split("-")[:2]; a = int(a) % 7; b = int(b) % 7
+                for x in range(a, b + 1): out.add(x % 7)
+            else:
+                out.add(int(seg) % 7)
+        except Exception:
+            return set(range(7))
+    return out or set(range(7))
+
+
 def overlaps():
     c = db()
     rows = []
@@ -122,15 +141,17 @@ def overlaps():
         if not re.fullmatch(r"\d+ \d+ .*", expr or ""): continue
         d = (dur or 0) / 60000.0
         if d <= 0: d = 1.0
-        rows.append((mm, mm + d, name or '', d))
+        rows.append((mm, mm + d, name or '', d, dayset(expr)))
     rows.sort()
     print("== 时段重叠（前一个还没跑完，后一个就开始了）")
     n = 0; ex = 0
     for i in range(len(rows)):
-        s1, e1, n1, d1 = rows[i]
+        s1, e1, n1, d1, w1 = rows[i]
         for j in range(i + 1, len(rows)):
-            s2, e2, n2, d2 = rows[j]
+            s2, e2, n2, d2, w2 = rows[j]
             if s2 >= e1: break
+            # 2026-12-21 修：星期不重叠（如周日 vs 周四）不算重叠
+            if not (w1 & w2): continue
             # EXEMPT：备份/归档/镜像类长任务与同一时段内的任务属设计内重叠
             # （备份期间由 backup-quiet 暂停其余任务，不算冲突）
             BK=("备份","归档","镜像","tier1","tier2")

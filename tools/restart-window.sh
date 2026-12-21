@@ -123,13 +123,33 @@ fi
 
 # 4) 重启后复检：必须等到「PID 换新 且 health 200」，预算 300s（评审修正）
 H=000
+BLOCKED=""
 for i in $(seq 1 30); do
   sleep 10
   H=$(timeout 6 curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18789/health 2>/dev/null || echo 000)
   NEW_PID=$(systemctl --user show -p MainPID --value openclaw-gateway 2>/dev/null)
   if [ "$H" = "200" ] && [ -n "$NEW_PID" ] && [ "$NEW_PID" != "0" ] && [ "$NEW_PID" != "$OLD_PID" ]; then break; fi
+  # 2026-12-21 修：安全闸门拦截（mode=blocked，如 backup_running）不是故障——立刻退出循环，别再空等 300s
+  if [ -f "$W/state/work/safe-restart-result.json" ]; then
+    BLOCKED=$(python3 - "$W/state/work/safe-restart-result.json" <<'PY' 2>/dev/null
+import json,sys,datetime
+
+try:
+    d=json.load(open(sys.argv[1]))
+    ts=d.get('ts','')
+    if d.get('mode')=='blocked' and ts[:10]==datetime.datetime.now().strftime('%Y-%m-%d'):
+        print(d.get('reason',''))
+PY
+)
+    [ -n "$BLOCKED" ] && break
+  fi
 done
 say "重启后健康：$H  PID: $OLD_PID → $NEW_PID"
+if [ -n "$BLOCKED" ]; then
+  say "本次重启被安全闸门拦截（非故障）：$BLOCKED"
+  notify "【重启窗口】本次重启被安全闸门拦截，不是故障：$BLOCKED。明天 08:00 窗口照常。"
+  exit 0
+fi
 # 评审 VETO 修正 2：不采信"已提交"，必须核验进程真的换新且健康 200
 if [ "$H" != "200" ] || [ "$NEW_PID" = "$OLD_PID" ] || [ -z "$NEW_PID" ] || [ "$NEW_PID" = "0" ]; then
   say "重启未真正生效（健康=$H 旧=$OLD_PID 新=$NEW_PID）→ 交看门狗/自救，并告警"
