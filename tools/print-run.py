@@ -6,6 +6,8 @@
 用法:
   print-run.py -- <送印命令...>
   print-run.py --wait 240 -- <送印命令...>          # 最多等 240 秒
+  print-run.py --submit -- <送印命令...>            # 只送印立刻返回（退出码 6），中间可发「已开始投送」通知
+  print-run.py --confirm [--wait 240]              # 接 --submit，轮询计数器等出纸（0/4）
   print-run.py --allow-problem -- <命令...>          # 明知缺纸也要送（谨慎）
   print-run.py --dry -- <命令...>                    # 只自检不送印
 
@@ -14,6 +16,7 @@
   3 开印前自检不通过，未送印
   4 已送出但未确认出纸（超时/计数器没动）—— 需人工看纸
   5 送印命令本身失败
+  6 --submit 已送出，等待 --confirm（已开始投送）
 """
 import argparse, datetime, json, os, subprocess, sys, time
 
@@ -21,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATUS = os.path.join(HERE, "printer-status.py")
 STATE_DIR = os.environ.get("PRINT_STATE_DIR", "/home/j/.openclaw/workspace/state/print")
 LOG = os.path.join(STATE_DIR, "print-run.log")
+PENDING = os.path.join(STATE_DIR, "pending.json")
 
 
 def call(args, timeout=120):
@@ -52,16 +56,66 @@ def log(line):
         f.write("%s %s\n" % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), line))
 
 
+def wait_confirm(base, t0, a, cmd):
+    """出纸确认：看计数器有没有涨。"""
+    if base is not None:
+        deadline = time.time() + a.wait
+        last_queue = None
+        while time.time() < deadline:
+            time.sleep(a.poll)
+            cur = counter_now()
+            if cur is None:
+                continue
+            if cur > base:
+                pages = cur - base
+                print("✓ 出纸已确认：计数器 %d → %d，本单 %d 页（%.1f 秒）" % (base, cur, pages, time.time() - t0))
+                call([sys.executable, STATUS, "--snapshot"], timeout=40)
+                log("CONFIRMED pages=%d counter=%d->%d cmd=%s" % (pages, base, cur, " ".join(cmd)))
+                return 0
+            j = call([sys.executable, STATUS, "--jobs", "--json"], timeout=40)
+            try:
+                jd = json.loads(j.stdout)
+                last_queue = len(jd.get("jobs") or []) if jd.get("ok") else last_queue
+            except Exception:  # noqa: BLE001
+                pass
+        print("✗ 已送出但 %d 秒内计数器没有变化 —— 请到机器看是否有纸/是否卡在队列（队列状态: %s）"
+              % (a.wait, "空" if last_queue == 0 else (("剩 %s 个任务" % last_queue) if last_queue is not None else "未知")),
+              flush=True)
+        call([sys.executable, STATUS, "--snapshot"], timeout=40)
+        log("UNCONFIRMED counter=%d unchanged cmd=%s" % (base, " ".join(cmd)))
+        return 4
+
+    print("· 无计数器基线，无法机器确认出纸，请人工看一眼", flush=True)
+    log("UNCONFIRMED no-baseline cmd=%s" % " ".join(cmd))
+    return 4
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wait", type=int, default=240, help="等待出纸确认的最长秒数（默认 240）")
     ap.add_argument("--poll", type=int, default=5, help="轮询间隔秒（默认 5）")
     ap.add_argument("--allow-problem", action="store_true", help="自检异常也照样送印")
     ap.add_argument("--dry", action="store_true", help="只跑自检，不送印")
+    ap.add_argument("--submit", action="store_true", help="送印后立刻返回（退出码 6），等待用 --confirm")
+    ap.add_argument("--confirm", action="store_true", help="读取 --submit 留下的基线，轮询等出纸")
     ap.add_argument("--paper", choices=["a4", "a3"], help="本次纸型，只校验对应纸盒（A4=盒1，A3=盒2）")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     cmd = [c for c in a.cmd if c != "--"]
+    if a.submit and a.confirm:
+        print("用法: --submit 和 --confirm 不能同时用", file=sys.stderr)
+        return 2
+    if a.confirm:
+        try:
+            stt = json.load(open(PENDING, encoding="utf-8"))
+            base = stt.get("base")
+            t0 = float(stt.get("t0", time.time()))
+            cmd = stt.get("cmd") or cmd
+        except Exception as e:  # noqa: BLE001
+            print("✗ 读不到待确认的送印记录（%s）" % e, file=sys.stderr)
+            return 5
+        print("· 核对出纸中（基线计数器 %s）…" % base, flush=True)
+        return wait_confirm(base, t0, a, cmd)
     if not cmd and not a.dry:
         print("用法: print-run.py [选项] -- <送印命令...>", file=sys.stderr)
         return 2
@@ -126,39 +180,20 @@ def main():
         log("SENDFAIL rc=%d cmd=%s err=%s" % (r.returncode, " ".join(cmd), err[-200:]))
         return 5
     send_s = time.time() - t0
+
+    if a.submit:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        tmp = PENDING + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"base": base, "t0": t0, "cmd": cmd, "paper": a.paper,
+                       "at": datetime.datetime.now().isoformat(timespec="seconds")}, f, ensure_ascii=False)
+        os.replace(tmp, PENDING)
+        print("📤 已开始投送（%.1f 秒）——等待出纸确认" % send_s, flush=True)
+        log("SUBMITTED base=%s cmd=%s" % (base, " ".join(cmd)))
+        return 6
+
     print("· 已送出（%.1f 秒），开始核对出纸…" % send_s, flush=True)
-
-    # 4) 出纸确认：看计数器有没有涨
-    if base is not None:
-        deadline = time.time() + a.wait
-        last_queue = None
-        while time.time() < deadline:
-            time.sleep(a.poll)
-            cur = counter_now()
-            if cur is None:
-                continue
-            if cur > base:
-                pages = cur - base
-                print("✓ 出纸已确认：计数器 %d → %d，本单 %d 页（%.1f 秒）" % (base, cur, pages, time.time() - t0))
-                call([sys.executable, STATUS, "--snapshot"], timeout=40)
-                log("CONFIRMED pages=%d counter=%d->%d cmd=%s" % (pages, base, cur, " ".join(cmd)))
-                return 0
-            j = call([sys.executable, STATUS, "--jobs", "--json"], timeout=40)
-            try:
-                jd = json.loads(j.stdout)
-                last_queue = len(jd.get("jobs") or []) if jd.get("ok") else last_queue
-            except Exception:  # noqa: BLE001
-                pass
-        print("✗ 已送出但 %d 秒内计数器没有变化 —— 请到机器看是否有纸/是否卡在队列（队列状态: %s）"
-              % (a.wait, "空" if last_queue == 0 else (("剩 %s 个任务" % last_queue) if last_queue is not None else "未知")),
-              flush=True)
-        call([sys.executable, STATUS, "--snapshot"], timeout=40)
-        log("UNCONFIRMED counter=%d unchanged cmd=%s" % (base, " ".join(cmd)))
-        return 4
-
-    print("· 无计数器基线，无法机器确认出纸，请人工看一眼", flush=True)
-    log("UNCONFIRMED no-baseline cmd=%s" % " ".join(cmd))
-    return 4
+    return wait_confirm(base, t0, a, cmd)
 
 
 if __name__ == "__main__":
