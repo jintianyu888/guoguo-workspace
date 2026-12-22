@@ -9,7 +9,7 @@ W=/home/j/.openclaw/workspace
 LOG="$W/state/work/state-backup.log"
 LOCAL=/home/j/.openclaw/state/backups
 DEST=/mnt/d/oc-state-backups
-KEEP_LOCAL=96
+KEEP_LOCAL=16  # 2026-12-22 主公令「削」：96→16（每类 96 份≈24h → 16 份≈4h），state/backups 14G→~2.3G
 KEEP_DEST=168
 MODE=local
 if [ $# -gt 0 ] && [ "$1" = "--push" ]; then MODE=push; fi

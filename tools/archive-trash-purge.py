@@ -58,6 +58,17 @@ def disk_pct(path):
     except OSError:
         return 0.0
 
+def disk_free(path):
+    try:
+        st = os.statvfs(path)
+        return st.f_bavail * st.f_frsize
+    except OSError:
+        return 0
+
+# 2026-12-22 秘书审查采纳：别只看百分比 —— 大盘剩几百 G 也 % 高，必须同时满足
+# 「可用 < 1.2 × 该档案大小」才允许提前清（对齐 backup-space-guard 的 WARN 口径）。
+EARLY_FREE_FACTOR = 1.2
+
 # 所有归档（含 _trash）按尺寸建索引
 index = {}
 for b in BASES:
@@ -108,7 +119,9 @@ for p, copylist in index.items():
         sha_ok = hs is not None and len(live_sha) >= 2 and all(h == hs for h in live_sha)
         pct = disk_pct(r['path'])
         old_ok = r['age_days'] >= MIN_DAYS and (r['copies'] >= 2 or ALLOW_LAST)
-        early_ok = AUTO and pct >= P0_PCT and sha_ok and r['copies'] >= 2
+        freeb = disk_free(r['path'])
+        early_ok = (AUTO and pct >= P0_PCT and sha_ok and r['copies'] >= 2
+                    and freeb < EARLY_FREE_FACTOR * r['size'])
         r['disk_pct'] = round(pct, 1)
         r['sha256'] = hs
         if old_ok or early_ok:
@@ -140,9 +153,17 @@ if not APPLY:
 os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
 freed = 0
 ts = datetime.datetime.now().isoformat(timespec='seconds')
+deleted = 0
 for r in cands:
+    # 2026-12-22 秘书审查采纳：每份删前复查 .freeze 急停 + 大小没变（防中途被打断/换包）
+    if os.path.exists('/home/j/.openclaw/workspace/state/disk/.freeze'):
+        print('  FROZEN 中途急停：已删 %d 份后停手' % deleted); break
     try:
+        st = os.stat(r['path'])
+        if st.st_size != r['size']:
+            print('  跳过（大小变了）%s' % r['path']); continue
         os.remove(r['path'])
+        deleted += 1
         freed += r['size']
         with open(LEDGER, 'a') as fh:
             fh.write(json.dumps(dict(ts=ts, action='purge-archive-trash', **r), ensure_ascii=False) + '\n')

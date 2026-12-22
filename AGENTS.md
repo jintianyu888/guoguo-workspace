@@ -60,6 +60,7 @@
 - 任务账本 state/tasks/tasks.json 为唯一真源；页脚任务区由此渲染
 
 - **软件升级（venv 依赖，2026-12-10 立）**：每晚 03:40 `oc-pkg-upgrade.timer` → `tools/pkg-upgrade-nightly.sh`（评估必要性→兼容预审→分组归集→自动批→冒烟→收口）；只自动跑补丁级零耦合批次，耦合/大版进待批、白天半价窗 `pkg-upgrade-apply.sh --force`；每个批次都有 freeze+硬链接快照可秒回滚；流程真源 `docs/软件升级流程-20261210.md`，规则 R77。旧 `pkg-upgrade-gate.sh` 已停用不要重开。
+- **空间 P0 自动清（2026-12-22 主公令「机制更新，别总让我去清」）**：任一盘 ≥90% 时 `tools/archive-trash-purge.py --auto` 自动清 `_trash`——只删 `_trash` 内、且 `_trash` 外有 ≥2 份「同尺寸 + 同 SHA256」副本的归档（缺 SHA 证据一律保留）；老口径（满 7 天 + --allow-last-copy）不变。已挂 30 分钟空间守护（backup-space-guard.sh）+ 每日 03:47 清理。vhdx 膨胀比 >125% 时 vhdx-watch 自动写 `C:\Users\J\openclaw-vhdx-compact.flag`，下次登录 boot-heal 自动 compact。不再逐次请示主公。
 - 模型日检：`oc-model-sweep.timer` 每日 04:30 零 token 轮测 B 机全部本地模型（`tools/model-sweep.py`，实测口径 128 token 中文+视觉）；结果落 `state/work/model-bench-b.md`，有新模型或失败才推飞书。手动：`python3 tools/model-sweep.py --dry` 看排队、`--force 模型名` 单测。
 - 时间表唯一真源：**docs/调度总表-真源.md**（L0–L3 分级 + 固定槽 + 长任务保完成；建/改任务先对表，别处冲突即改指针）；核验 python3 tools/schedule-audit.py（撞窗 rc=1）、bash tools/r25-l3-window.sh
 

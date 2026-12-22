@@ -68,7 +68,8 @@ BR_WHY=""
 backup_running() {
   # 2026-12-22：把命中原因写进 BR_WHY，下次被拦能从日志直接看出是谁（连拦两天查不出）
   local u
-  u=$(systemctl --user list-units --state=running --no-legend 'backup-*' 'oc-backup-*' 2>/dev/null | head -3)
+  # 2026-12-22：只认 .service，别把 .timer（异常时会是 active running）算成备份在跑 —— 12-21/12-22 两次 08:00 重启被定时器假状态拦掉
+  u=$(systemctl --user list-units --type=service --state=running --no-legend 'backup-*' 'oc-backup-*' 2>/dev/null | head -3)
   if [ -n "$u" ]; then BR_WHY="unit:$(echo "$u" | awk '{print $1}' | paste -sd, -)"; return 0; fi
   local f
   for f in "$W"/state/work/backup-*.lock "$W"/state/locks/backup*.lock; do

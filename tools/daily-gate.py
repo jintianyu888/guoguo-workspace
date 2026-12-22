@@ -143,6 +143,38 @@ def sec_proposals():
     return {"open": op, "p0": p0, "today": td}
 
 
+def sec_roles():
+    """2026-12-22 架构 v2：六职能 owner 与职能块是否落地"""
+    p = os.path.join(W, "state/ops/roles.json")
+    if not os.path.exists(p):
+        return "九、六职能（架构 v2）：未配置 state/ops/roles.json"
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+        f = d.get("functions", {})
+    except Exception as e:
+        return "九、六职能（架构 v2）：roles.json 读失败 %s" % e
+    out = ["九、六职能（架构 v2 · %s）" % d.get("since", "")]
+    tgt = {"maint": "/home/j/openclaw-workspaces/maint/AGENTS.md",
+           "model": "/home/j/.openclaw/workspace-model/AGENTS.md",
+           "sheet-music": "/home/j/openclaw-workspaces/sheet-music/AGENTS.md",
+           "work": "/home/j/openclaw-workspaces/work/AGENTS.md",
+           "backup": "/home/j/.openclaw/workspace-backup/AGENTS.md",
+           "print": "/home/j/openclaw-workspaces/print/AGENTS.md",
+           "calendar": "/home/j/openclaw-workspaces/calendar/AGENTS.md",
+           "project": "/home/j/openclaw-workspaces/project/AGENTS.md",
+           "law": "/home/j/openclaw-workspaces/law/AGENTS.md"}
+    miss = []
+    for k in tgt:
+        try:
+            if "ROLE-ASSIGN-20261222 BEGIN" not in open(tgt[k], encoding="utf-8").read():
+                miss.append(k)
+        except Exception:
+            miss.append(k)
+    for name, v in f.items():
+        out.append("  %s → %s" % (name, "、".join(v.get("owners", []))))
+    out.append("  职能块落地：%s" % ("✅ 9/9" if not miss else "⚠ 缺 " + ",".join(miss)))
+    return "\n".join(out)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
@@ -185,6 +217,8 @@ def main():
     L.append("  " + (sd.strip() or "技能体检：无输出"))
     if len([l for l in rc.splitlines() if "❌" in l or "⚠" in l]):
         L.append("  修技能与权限：bash tools/skill-new.sh（新建）/ python3 tools/skill-deps.py --agent <id>（查缺口）")
+    L.append("")
+    L.append(sec_roles())
     L.append("")
     L.append("八、我的每日固定动作")
     L += ["  %s  %s" % (t, n) for t, n in DAILY_MINE]

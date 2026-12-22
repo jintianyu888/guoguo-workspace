@@ -28,7 +28,9 @@ p0=0
 for t in x d e h nas; do
   p=/mnt/$t; [ -d "$p" ] || continue
   pct=$(df -Pk "$p" 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')
-  [ "${pct:-0}" -ge 90 ] && p0=1
+  freeb=$(df -B1 --output=avail "$p" 2>/dev/null | tail -1)
+  # 2026-12-22 秘书审查采纳：% 高 + 绝对余量也低于 WARN(1.2×归档) 才自动清
+  [ "${pct:-0}" -ge 90 ] && [ "${freeb:-0}" -lt "$WARN" ] && p0=1
 done
 if [ "$p0" = "1" ]; then
   say "P0 水位：自动清 _trash（凭 SHA256 证据，不等主公）"
