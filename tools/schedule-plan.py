@@ -25,8 +25,9 @@ def cron():
     return d if isinstance(d, list) else d.get('jobs', d)
 
 def sync():
-    c = db(); n = 0
+    c = db(); n = 0; live = set()
     for j in cron():
+        live.add(j['id'])
         st = j.get('state') or {}
         ex = (j.get('schedule') or {}).get('expr') or ''
         lr = st.get('lastRunAtMs')
@@ -36,7 +37,12 @@ def sync():
             st.get('lastDurationMs'), datetime.datetime.fromtimestamp(lr/1000).strftime('%F %H:%M') if lr else None,
             st.get('lastRunStatus'), datetime.datetime.now().strftime('%F %H:%M')))
         n += 1
-    c.commit(); print('同步', n, '条')
+    # 2026-12-22 修：cron 已删/重建的任务会残留在 schedule.db（实测 32 条僵尸行），
+    # 造成同名重复行和自配对，虚增重叠数（R03 误红）。同步时清掉不在 cron 列表里的行。
+    if live:
+        ph = ",".join("?" * len(live))
+        c.execute("DELETE FROM jobs WHERE id NOT IN (%s)" % ph, tuple(live))
+    c.commit(); print('同步', n, '条（库内 %d 条）' % c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0])
 
 def minute(expr):
     m = re.match(r'^(\S+)\s+(\S+)\s', expr or '')

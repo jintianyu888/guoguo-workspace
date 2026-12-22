@@ -22,6 +22,19 @@ say "样本归档 $(basename "$sz") = ${SZ_GB}G"
 WARN=$((SZ*12/10)); CRIT=$((SZ*6/10))
 ALERT=0; MSG=""
 
+# 2026-12-22 主公令「机制更新，别总让我去清」：任一盘使用率>=90%（P0 水位）→ 自动清 _trash。
+# 只删带「同尺寸 + 同 SHA256」>=2 份副本的归档（archive-trash-purge.py --auto 内置校验）。
+p0=0
+for t in x d e h nas; do
+  p=/mnt/$t; [ -d "$p" ] || continue
+  pct=$(df -Pk "$p" 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')
+  [ "${pct:-0}" -ge 90 ] && p0=1
+done
+if [ "$p0" = "1" ]; then
+  say "P0 水位：自动清 _trash（凭 SHA256 证据，不等主公）"
+  timeout 600 /usr/bin/python3 "$W/tools/archive-trash-purge.py" --apply --auto >>"$W/state/backup/archive-purge.log" 2>&1 || true
+fi
+
 nas_free_gb(){ df -B1 --output=avail /mnt/nas 2>/dev/null | tail -1; }
 
 # NAS 保留清理：只删"X/E/H 有同名同尺寸副本"的归档

@@ -64,16 +64,20 @@ HH=$(date +%H)
 if [ "$FORCE" = "0" ] && { [ "$HH" = "04" ] || [ "$HH" = "05" ]; }; then FAIL="$FAIL quiet_window"; fi
 # 2026-11-14 fix: pgrep -f matched unrelated cmdlines (11-09 false backup_running, window skipped 6 days).
 # Now check real systemd backup units + held flock locks only.
+BR_WHY=""
 backup_running() {
-  if systemctl --user list-units --state=running --no-legend 'backup-*' 'oc-backup-*' 2>/dev/null | grep -q .; then return 0; fi
+  # 2026-12-22：把命中原因写进 BR_WHY，下次被拦能从日志直接看出是谁（连拦两天查不出）
+  local u
+  u=$(systemctl --user list-units --state=running --no-legend 'backup-*' 'oc-backup-*' 2>/dev/null | head -3)
+  if [ -n "$u" ]; then BR_WHY="unit:$(echo "$u" | awk '{print $1}' | paste -sd, -)"; return 0; fi
   local f
   for f in "$W"/state/work/backup-*.lock "$W"/state/locks/backup*.lock; do
     [ -e "$f" ] || continue
-    if ! flock -n "$f" true 2>/dev/null; then return 0; fi
+    if ! flock -n "$f" true 2>/dev/null; then BR_WHY="lock:$f"; return 0; fi
   done
   return 1
 }
-if [ "$FORCE" = "0" ] && backup_running; then FAIL="$FAIL backup_running"; fi
+if [ "$FORCE" = "0" ] && backup_running; then FAIL="$FAIL backup_running${BR_WHY:+[$BR_WHY]}"; fi
 if [ "$FORCE" = "0" ] && upgrade_running; then FAIL="$FAIL upgrade_running"; fi
 if [ "$FORCE" = "0" ] && [ -f "$W/state/work/.watchdog-pause" ]; then FAIL="$FAIL maintenance_pause"; fi
 # 2026-11-12 决策组 D-20261112-002 条件落地：TMPDIR 指向 /dev/shm/oc-tmp，

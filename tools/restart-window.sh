@@ -139,6 +139,8 @@ try:
     ts=d.get('ts','')
     if d.get('mode')=='blocked' and ts[:10]==datetime.datetime.now().strftime('%Y-%m-%d'):
         print(d.get('reason',''))
+except Exception:
+    pass
 PY
 )
     [ -n "$BLOCKED" ] && break
