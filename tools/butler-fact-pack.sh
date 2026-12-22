@@ -20,18 +20,27 @@ mkdir -p "$WS/state/self-review"
   echo "## 磁盘"
   df -h / /mnt/x /mnt/d /mnt/e /mnt/h 2>/dev/null | awk 'NR==1 || /^\/dev/ {print}' | head -8
   echo "## cron 错误任务"
-  # 2026-12-20 修：5 家 12:20 同时跑 openclaw cron list --json，网关忙时 4 家「采集失败」→ 加重试+超时
-  _CJ=""
-  for _try in 1 2 3; do
-    _CJ=$(timeout 60 openclaw cron list --json 2>/dev/null) || _CJ=""
+  # 2026-12-22 修（连 5 天采集失败）：加 automations 备选命令 + 容忍前导非 JSON 噪声 + 失败留证
+  _CJ=""; _ERRT=/tmp/.fp-cron-err.$$
+  for _try in 1 2 3 4; do
+    _CJ=$(timeout 60 openclaw cron list --json 2>>"$_ERRT") || _CJ=""
     [ -n "$_CJ" ] && break
-    sleep 3
+    _CJ=$(timeout 60 openclaw automations list --json 2>>"$_ERRT") || _CJ=""
+    [ -n "$_CJ" ] && break
+    sleep 5
   done
   if [ -n "$_CJ" ]; then
-    printf '%s' "$_CJ" | python3 -c "import json,sys;d=json.load(sys.stdin);js=d.get('jobs',d);e=[j.get('name') for j in js if j.get('enabled') and j.get('lastRunStatus')=='error'];print(chr(10).join(e[:6]) or '无')" 2>/dev/null || echo '采集失败'
+    printf '%s' "$_CJ" | python3 -c "import json,sys
+raw=sys.stdin.read(); i=raw.find('{')
+if i<0: raise SystemExit(3)
+d=json.loads(raw[i:]); js=d.get('jobs',[]) if isinstance(d,dict) else (d if isinstance(d,list) else [])
+e=[j.get('name') for j in js if isinstance(j,dict) and j.get('enabled') and j.get('lastRunStatus')=='error']
+print(chr(10).join([x for x in e[:6] if x]) or '无')" 2>/dev/null || echo '采集失败'
   else
     echo '采集失败'
   fi
+  if [ -z "$_CJ" ]; then { printf '[%s] %s 采集失败 err: ' "$(date '+%F %T')" "$A"; head -c 300 "$_ERRT" 2>/dev/null | tr '\n' ' '; echo; } >> "$W/state/work/fact-pack-cron-err.log" 2>/dev/null; fi
+  rm -f "$_ERRT"
   echo "## 今日在办"
   python3 /home/j/.openclaw/workspace/tools/tasks-db.py list 2>/dev/null | grep -E '\[(pending|in_progress)' | head -8
   case "$A" in
