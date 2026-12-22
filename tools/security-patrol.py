@@ -171,8 +171,9 @@ def _notify_state_save(state):
         json.dump(pruned, f)
     os.replace(tmp, NOTIFY_STATE)
 
-def notify(text):
-    """安保告警：文本哈希冷却去重 → 优先真实投递 notify.sh → 失败回落写队列。
+def notify(text, alert=False):
+    """安保通知：文本哈希冷却去重 → 优先真实投递 notify.sh → 失败回落写队列。
+    2026-12-22 主公令：家里人进出/在场属普通通知，不再划进「告警」（只有 alert=True 的陌生人等才走告警）。
     2026-11-02 双审（kimi-k3.1-pro + qwen3.8-max）后落地：
     原实现只写 state/work/notify-queue.jsonl，而该文件无任何消费方，告警等于静默丢弃。
     冷却时间戳只在投递或回落**成功**后记录，避免通道故障时把告警一并压掉。"""
@@ -189,7 +190,8 @@ def notify(text):
         ok = False
         try:
             # 2026-11-02 双审(qwen3.8-max+glm-5.3)后修：脚本在 BASE/tools 下，原用 WORK_DIR(state/work) 拼出不存在路径 → rc=127 每轮必失败入死信
-            r = subprocess.run(["bash", os.path.join(BASE, "tools", "notify.sh"), "安保告警", text],
+            _cat = "安保告警" if alert else "安保通知"
+            r = subprocess.run(["bash", os.path.join(BASE, "tools", "notify.sh"), _cat, text],
                                cwd=WORK_DIR, timeout=120, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
             ok = (r.returncode == 0)
@@ -483,7 +485,7 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                     # 陌生人
                     ts = log_event(conn, person, "stranger", ch_name, conf, snap_path)
                     if STRANGER_NOTIFY:
-                        notify("🔴 陌生人出现在 %s（%.2f）抓拍已存档" % (ch_name, conf))
+                        notify("🔴 陌生人出现在 %s（%.2f）抓拍已存档" % (ch_name, conf), alert=True)
                     else:
                         log("陌生人已记录(静音): %s %.2f" % (ch_name, conf))
                 else:
@@ -623,7 +625,7 @@ def main():
     if not labels:
         log("⚠️ 人脸库为空！请先跑 nvr-face-scan.py + face-collect.py cluster + face-recognize.py register 建库")
         log("⚠️ 现在只能检测陌生人，无法识别已知人物")
-        notify("⚠️ 安保监控启动但人脸库为空，当前只能检测陌生人。需要先跑 NVR 录像扫描建库。")
+        notify("⚠️ 安保监控启动但人脸库为空，当前只能检测陌生人。需要先跑 NVR 录像扫描建库。", alert=True)
 
     ch_list = [c.strip() for c in args.channels.split(",")]
     app()  # 2026-12-20 预热单例，避免 9 线程并发各载一份模型（OOM）
