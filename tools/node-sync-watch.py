@@ -34,6 +34,31 @@ def recent(n):
     ts = n.get("lastSeenAtMs") or n.get("lastConnectedAtMs") or 0
     return ts > 0 and (time.time() * 1000 - ts) <= RECENT_MS
 
+
+def last_log_version(name):
+    """从网关日志读最近一次 client connected 的 version（paired 记录 version 可能滞后）"""
+    import glob
+    for path in sorted(glob.glob(os.path.expanduser("~/.openclaw/logs/openclaw-*.log")))[-2:][::-1]:
+        try:
+            with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                tail = f.readlines()[-4000:]
+        except Exception:
+            continue
+        for line in reversed(tail):
+            if "client connected" in line and ("name=" + name) in line:
+                m = re.search(r"version=(\d{4}\.\d+\.\d+)", line)
+                d = re.search(r'"date":"([0-9T:.-]+Z)"', line)
+                if not m:
+                    continue
+                ts = 0.0
+                if d:
+                    try:
+                        ts = datetime.datetime.strptime(d.group(1), "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+                    except Exception:
+                        ts = 0.0
+                return m.group(1), ts
+    return None, 0.0
+
 def notify(msg, alert=False):
     try:
         subprocess.run(["bash", "tools/notify.sh"] + (["--alert"] if alert else []) + [msg],
@@ -62,10 +87,13 @@ def main():
         return 0
     for n in nodes():
         name = n.get("displayName") or ""
-        if name not in TARGETS or not recent(n):
+        if name not in TARGETS or not recent(n) or not n.get("connected"):
             continue
         nv = n.get("version") or "0"
         if vt(nv) >= vt(av):
+            continue
+        lv, lts = last_log_version(name)
+        if lv and vt(lv) >= vt(av) and (time.time() - lts) < 30 * 60:
             continue
         slug = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
         lock = os.path.join(STATE, slug + ".lock")

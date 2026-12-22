@@ -30,7 +30,7 @@ printf "%s\n" "$EXP" | sed -n "1,8p" | sed "s/^/   /"
 
 echo "-- 3) 现成脚本（tools/）"
 ls -1 "$W/tools" 2>/dev/null | grep -i -- "$KW" | head -6 | sed "s/^/   ⚙ /"
-grep -ril --include=*.sh --include=*.py -- "$KW" "$W/tools" 2>/dev/null | head -6 | sed "s#$W/tools/#   ~ #"
+grep -ril --exclude-dir=models --exclude-dir=embed-venv --exclude-dir=asr-venv --exclude-dir=ocr-venv --exclude-dir=lo --exclude-dir=py-tts --exclude-dir=wheelhouse --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=__pycache__ --include=*.sh --include=*.py -- "$KW" "$W/tools" 2>/dev/null | head -6 | sed "s#$W/tools/#   ~ #"
 
 N_SH=$(printf "%s" "$SH" | grep -c . || true)
 N_EX=$(printf "%s\n" "$EXP" | grep -c "^- \[" || true)

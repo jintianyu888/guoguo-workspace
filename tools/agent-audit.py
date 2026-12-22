@@ -52,7 +52,7 @@ def usage(sid, days):
         since = now - days * 86400 * 1000
         tot = c.execute('select count(*) from transcript_events').fetchone()[0]
         ev = c.execute('select count(*) from transcript_events where created_at>=?', (since,)).fetchone()[0]
-        usr = c.execute("select count(*) from transcript_events where created_at>=? and message_role='user'", (since,)).fetchone()[0]
+        usr = c.execute("select count(*) from transcript_events where created_at>=? and message_role='user' and instr(coalesce(event_json,''), '自检：直接回复 OK')=0", (since,)).fetchone()[0]
         last = c.execute('select max(created_at) from transcript_events').fetchone()[0] or 0
         rows = list(c.execute("select status,count(*) from session_nodes group by status"))
         st = {r[0]: r[1] for r in rows}
@@ -96,8 +96,8 @@ def main():
         for r in rows:
             fails = sum(v for k, v in r['sessions'].items() if k in ('failed', 'aborted'))
             print(f"| {r['id']} | {r['events']} | {r['events_window']} | {r['user_window']} | {r['last'] or '-'} | {r['idle_days'] if r['idle_days'] is not None else '-'} | {'Y' if r['has_duty'] else '**N**'} | {fails or 0} |")
-        print('\n## 空转（近 %d 天零交互）' % DAYS)
-        print(', '.join(r['id'] for r in rows if r['events_window'] == 0) or '无')
+        print('\n## 空转（近 %d 天零用户消息，已排除自检探针）' % DAYS)
+        print(', '.join(r['id'] for r in rows if r['user_window'] == 0) or '无')
         print('\n## 角色描述重复')
         print('\n'.join(' / '.join(v) for v in dups) or '无')
         print('\n## 缺职责范围节')
