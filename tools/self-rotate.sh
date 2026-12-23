@@ -44,7 +44,7 @@ if [ "$MODE" = "now" ]; then
   log "唤醒新会话"
   MSG="【自轮换接续】先读 $W/state/rollover/$AGENT-latest.md，然后一句话回执「已接续：…」并列出未完成事项，先不要动手。"
   if [ "$AGENT" = "main" ]; then
-    "$CLI" agent --agent main --channel feishu --deliver -m "$MSG" >> "$LOG" 2>&1
+    "$CLI" agent --agent main --session-key "$KEY" -m "$MSG" >> "$LOG" 2>&1
   else
     bash "$W/tools/agent-msg.sh" send "$AGENT" "$MSG" >> "$LOG" 2>&1
   fi
