@@ -19,7 +19,13 @@ else
   [ -z "$LIST" ] && { say "本地无归档可推，退出"; exit 0; }
 fi
 OK=0; FAIL=0; SKIP=0
+# 2026-12-23 加：按文件名暂停（state/work/nas-push.hold，一行一个文件）
+# 用途：在大文件补链/IO 紧张期间暂停对指定归档的每小时重试，避免与 X/D/E/H 复制抢 IO。
+HOLDF=$WS/state/work/nas-push.hold
 for N in $LIST; do
+  if [ "${NAS_PUSH_IGNORE_HOLD:-0}" != "1" ] && [ -f "$HOLDF" ] && grep -qxF "$N" "$HOLDF"; then
+    say "⏸ hold 暂停 $N"; SKIP=$((SKIP+1)); continue
+  fi
   say "-> $N"
   bash $WS/tools/push-one.sh "$N"; rc=$?
   case $rc in
