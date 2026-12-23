@@ -456,7 +456,7 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                             # 超过 30 秒没看到 → 记录离开
                             duration = int(now - st["since_ts"])
                             ts = log_event(conn, person, "leave", ch_name, 0.0, note="停留%ds" % duration)
-                            notify("📤 %s %s 离开 %s（停留 %s）" % (time.strftime("%H点%M分"), person, ch_name, fmt_duration(duration)))
+                            notify("📤 %s %s 离开 %s（停留 %s）" % (time.strftime("%H:%M"), person, ch_name, fmt_duration(duration)))
                             del presence[person]
                 continue
 
@@ -498,14 +498,14 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                                 log("门口低置信度通知冷却跳过: %s %s %.2f" % (person, ch_name, conf))
                                 continue
                             ts = log_event(conn, person, "enter", ch_name, conf, snap_path, note="lowconf_anonymous")
-                            notify("🚪 %s %s 有人进入（身份待确认）" % (time.strftime("%H点%M分"), ch_name))
+                            notify("🚪 %s %s 有人进入（身份待确认）" % (time.strftime("%H:%M"), ch_name))
                             continue
                         if not _channel_notify_allowed(ch_id, person, conf):
                             ts = log_event(conn, person, "enter", ch_name, conf, snap_path, note="channel_cooldown_suppressed")
                             log("门口通知冷却跳过: %s %s %.2f" % (person, ch_name, conf))
                             continue
                         ts = log_event(conn, person, "enter", ch_name, conf, snap_path)
-                        notify("🚪 %s %s 从 %s 进入（%.2f）" % (time.strftime("%H点%M分"), person, ch_name, conf))
+                        notify("🚪 %s %s 从 %s 进入（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                         presence[person] = {"room": "（刚进门）", "since_ts": now, "last_seen_ts": now, "channel": ch_name}
                     else:
                         # 房间 → 高置信才记在场/播报；低置信只入账不通知、不写 presence（2026-12-21）
@@ -520,7 +520,7 @@ def watch_channel(ch_id, interval, conn, labels, samples):
                                 log("房间通知冷却跳过: %s %s %.2f" % (person, ch_name, conf))
                                 continue
                             ts = log_event(conn, person, "present", ch_name, conf, snap_path)
-                            notify("📍 %s %s 在 %s（%.2f）" % (time.strftime("%H点%M分"), person, ch_name, conf))
+                            notify("📍 %s %s 在 %s（%.2f）" % (time.strftime("%H:%M"), person, ch_name, conf))
                             presence[person] = {"room": ch_name, "since_ts": now, "last_seen_ts": now, "channel": ch_name}
                         else:
                             # 同房间续留，更新 last_seen
@@ -543,7 +543,7 @@ def fmt_duration(secs):
 def print_presence():
     """打印当前人员分布"""
     now = time.time()
-    lines = ["📍 当前人员分布 (%s)" % time.strftime("%H点%M分")]
+    lines = ["📍 当前人员分布 (%s)" % time.strftime("%H:%M")]
     if not presence:
         lines.append("  （无人）")
     for person, st in presence.items():
