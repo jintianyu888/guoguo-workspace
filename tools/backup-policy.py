@@ -3,14 +3,16 @@
 """backup-policy.py — 全盘备份保留/删除/补齐的唯一决策引擎 (2026-11-26)
 
 规则（单一真源）:
-  1) 每份归档必须在 >=2 块不同物理盘上，且其中至少一份在冷档 (h / nas)。不满足 = 受保护，任何盘上都不许删。
+  1) 可删副本条件（2026-12-24 双审修订）：删后该归档在别的盘仍有 >=1 份尺寸一致的现存副本，
+     且其中必须有 NAS 冷档。不满足 = 受保护（H 独苗永不删）。NAS 不可达时整轮不删。
   2) 分层槽位 (按归档日期从新到旧取):
        H   : 日2          (冷档快取，只留最近 2 份)
        NAS : 日15         (冷档主历史，容量大保留 15 份)
        E   : 最新3          (温档)
        X   : 最新2          (热档)
        D   : 最新1          (热档)
-  3) 超出槽位的副本 -> 先进 _quarantine/日期/，24 小时后仍有 >=2 份才物理删。
+  3) 超出槽位的副本 -> 先进 _quarantine/日期/，24 小时后复检「别处仍有且含 NAS、尺寸一致」才物理删。
+     NAS 是保管库：NAS 自己的超槽老档只在 NAS >=88% 时才由旧到新裁（直到 85%）。
   4) 水位: 任一分区 >=88% 追加 EXTEND (由旧到新删超槽副本直到 85%)；>=92% 报 P0。
   5) 只删副本，不删对象；最后一两份永远不动。
 用法:
@@ -25,14 +27,14 @@ from pathlib import Path
 W = Path("/home/j/.openclaw/workspace")
 STATE = W / "state/backup"
 LOG = W / "state/work/backup-policy.log"
-QHOURS = 24
+QHOURS = float(os.environ.get("BP_QHOURS", "24"))
 
 LOCS = [
-    ("x",   "/mnt/x/openclaw-backups",                            "hot",  {"daily": 2}),
+    ("x",   "/mnt/x/openclaw-backups",                            "hot",  {"daily": 1}),   # 2026-12-24 按容量：X 含 vhdx，只留 1 份
     ("d",   "/mnt/d/openclaw-backups",                            "hot",  {"daily": 1}),
     ("e",   "/mnt/e/openclaw-backups",                            "warm", {"daily": 3}),
     ("h",   "/mnt/h/openclaw-backups",                            "cold", {"daily": 2}),
-    ("nas", "/mnt/nas/archive/jinyu/openclaw-archives",           "cold", {"daily": 15}),
+    ("nas", "/mnt/nas/archive/jinyu/openclaw-archives",           "cold", {"daily": 10}),  # 2026-12-24 按容量：单份~200G，10 份≈2T；NAS 另占 1.3T
 ]
 COLD = {"h", "nas"}
 PAT = re.compile(r"(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})")
@@ -45,6 +47,11 @@ def log(msg):
     with LOG.open("a") as f:
         f.write(line + "\n")
     print(line)
+
+
+def audit(rec):
+    with (STATE / "policy-delete-audit.jsonl").open("a") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
 def scan():
@@ -209,7 +216,8 @@ def main():
 
     # 槽位删除
     for loc, path, tier, slots in LOCS:
-        keep = keep_for(loc, slots, g)
+        # 2026-12-24：槽位按「本盘有的日期」算（别处缺日期不该占本盘名额）
+        keep = keep_for(loc, slots, gfs([x for x in inv if loc in inv[x]["locs"] and not loc.endswith("q")]))
         for n in sorted([x for x in inv if loc in inv[x]["locs"]], key=dkey):
             if n in keep or loc.endswith("q"):
                 continue
@@ -217,8 +225,13 @@ def main():
             rest = set(e["solid"]) - {loc}
             if n == newest:
                 plan["protected"].append(f"{loc}:{n} 最新档不删"); continue
-            if len(rest) < 2 or not (rest & COLD):
-                plan["protected"].append(f"{loc}:{n} 删除后仅{len(rest)}份/冷档{bool(rest & COLD)}，受保护")
+            if loc == "nas":
+                # 2026-12-24：保管库槽位=保留契约，超槽即裁（按日期名额，不等水位）
+                plan["deletes"].append({"loc": loc, "name": n, "size": e["size"],
+                                        "why": f"保管库超{slots}槽位", "rest": 0, "vault": True})
+                continue
+            if len(rest) < 1 or "nas" not in rest:
+                plan["protected"].append(f"{loc}:{n} 删除后剩{len(rest)}份未含NAS，受保护")
                 continue
             plan["deletes"].append({"loc": loc, "name": n, "size": e["size"],
                                     "why": f"超{slots}槽位", "rest": len(rest)})
@@ -237,7 +250,9 @@ def main():
                 if pct - extra * 100 * inv[n]["size"] / u.total < 85:
                     break
                 rest = set(inv[n]["solid"]) - {loc}
-                if n == newest or (len(rest) < 2 or not (rest & COLD)):
+                if n == newest:
+                    continue
+                if loc != "nas" and (len(rest) < 1 or "nas" not in rest):
                     continue
                 plan["deletes"].append({"loc": loc, "name": n, "size": inv[n]["size"],
                                         "why": f"水位{pct:.0f}%延伸", "rest": len(rest)})
@@ -279,15 +294,27 @@ def main():
         _solid = set(inv[_n]["solid"])
         _kept = []
         for _d in _ds:
+            if _d.get("vault"):
+                _kept.append(_d); continue
             _rest = _solid - {x["loc"] for x in _kept} - {_d["loc"]}
-            if len(_rest) >= 2 and (_rest & COLD):
+            if len(_rest) >= 1 and "nas" in _rest:
                 _kept.append(_d)
             else:
-                plan["protected"].append(f"{_d['loc']}:{_n} 同批删除后仅{len(_rest)}份/冷档{bool(_rest & COLD)}，撤销")
+                plan["protected"].append(f"{_d['loc']}:{_n} 同批删除后剩{len(_rest)}份未含NAS，撤销")
         for _d in _kept:
             _d["rest"] = len(_solid - {x["loc"] for x in _kept})
             _final.append(_d)
     plan["deletes"] = _final
+
+    # 2026-12-24：单轮上限（首跑分批验证用）；BP_MAX_DEL=0 表示不限；超限按最旧优先
+    try:
+        _cap = int(os.environ.get("BP_MAX_DEL", "0") or 0)
+    except ValueError:
+        _cap = 0
+    if _cap > 0 and len(plan["deletes"]) > _cap:
+        plan["deletes"].sort(key=lambda d: dkey(d["name"]))
+        plan["capped"] = len(plan["deletes"]) - _cap
+        plan["deletes"] = plan["deletes"][:_cap]
 
     # 下沉：单副本对象先复制到另一块冷/温盘，之后才允许删原副本
     for n, e in inv.items():
@@ -296,6 +323,8 @@ def main():
         if e["copies"] == 1 and next(iter(e["solid"])) == "h":
             continue
         only = next(iter(e["solid"])) if e["solid"] else next(iter(e["locs"]))
+        if only == "nas":
+            continue   # 2026-12-24：NAS 保管库独一份不再往 E/H 铺第二份（否则与槽位删除互相打架、反复搬运）
         # 只剩隔离区副本的对象要落两块盘，单副本对象落一块冷档即可。
         # 2026-12-13：目标盘按"真实余量"排序择优，且一律走同一 80% 水位门禁——
         # 之前写死先 h 后 e，H 已 92% 还往里灌，才把盘写满。
@@ -329,8 +358,10 @@ def main():
             e = inv[n]
             src = e["locs"].get("x") or e["locs"].get("e") or e["locs"].get("d") or next(iter(e["locs"].values()))
             for loc, path, tier, slots in LOCS:
-                need = loc in ("h", "nas")
-                if not need or loc in e["locs"]:
+                # 2026-12-24：NAS 保管库要补；H 只补它自己槽位内（日 2）的，不再往回灌 daily5/weekly4
+                if not (loc == "nas" or (loc == "h" and n in keep_for("h", slots, g))):
+                    continue
+                if loc in e["locs"]:
                     continue
                 ok, why = book.has_room(path, e["size"])
                 if not ok:
@@ -345,7 +376,8 @@ def main():
     for w in plan["watermark"]:
         flag = "🔴" if w["pct"] >= 92 else ("🟠" if w["pct"] >= 88 else "🟢")
         print(f"  {flag} {w['loc']}: {w['pct']}% 可用{w['free_g']}G")
-    print(f"== 删除 {len(plan['deletes'])} 份  可回收 {rec/1e9:.1f}G  受保护 {len(plan['protected'])}")
+    print(f"== 删除 {len(plan['deletes'])} 份  可回收 {rec/1e9:.1f}G  受保护 {len(plan['protected'])}"
+          + (f"  本轮上限{_cap}，余{plan.get('capped',0)}份下轮" if plan.get("capped") else ""))
     for d in plan["deletes"]:
         print(f"  DEL {d['loc']}: {d['name'][:20]} {d['size']/1e9:.0f}G ({d['why']}, 剩{d['rest']}份)")
     for c in plan["copies"]:
@@ -364,6 +396,12 @@ def main():
         return 0
     if not a.apply and not a.repair:
         return 0
+
+    # 2026-12-24 双审：NAS 不可达 → 整轮不删（防止把「NAS 副本」误判成不存在/存在）
+    _nasp = Path([p for l, p, *_ in LOCS if l == "nas"][0])
+    if a.apply and not _nasp.is_dir():
+        log("ABORT NAS 不可达，本轮不执行删除/搬运")
+        return 2
 
     # 执行删除：隔离 -> 24h 后物理删（必须 --apply）
     qday = datetime.now().strftime("%Y%m%d")
@@ -384,6 +422,8 @@ def main():
                 pass
             done += 1
             log(f"QUAR {d['loc']}:{src.name} ({d['why']})")
+            audit({"ts": datetime.now().isoformat(timespec="seconds"), "act": "quar", "loc": d["loc"],
+                   "name": src.name, "size": d.get("size"), "why": d.get("why"), "rest": d.get("rest")})
         except Exception as ex:
             log(f"ERR quar {src}: {ex}")
 
@@ -399,13 +439,22 @@ def main():
                 age_h = (time.time() - f.stat().st_mtime) / 3600
                 if age_h < QHOURS:
                     continue
-                others = [Path(pp) / f.name for ll, pp, _, _ in LOCS if ll != loc and (Path(pp) / f.name).is_file()]
-                cold_ok = any(ll in COLD and (Path(pp) / f.name).is_file() for ll, pp, _, _ in LOCS if ll != loc)
-                h_ok = any(ll == "h" and (Path(pp) / f.name).is_file() for ll, pp, _, _ in LOCS if ll != loc)
-                if (len(others) >= 2 and cold_ok) or h_ok:
-                    f.unlink(); log(f"PURGE {loc}:{f.name} (剩{len(others)}份)")
+                fsz = f.stat().st_size
+                def _same(ll, pp):
+                    q = Path(pp) / f.name
+                    try:
+                        return ll != loc and q.is_file() and q.stat().st_size == fsz
+                    except OSError:
+                        return False
+                others = [ll for ll, pp, _, _ in LOCS if _same(ll, pp)]
+                nas_copy = any(ll == "nas" and _same(ll, pp) for ll, pp, _, _ in LOCS)
+                vault = loc == "nas"   # 保管库自己的隔离件：超槽老档（超出保留契约）隔离后直接清
+                if vault or (len(others) >= 1 and nas_copy):
+                    f.unlink(); log(f"PURGE {loc}:{f.name} (剩{len(others)}份 含NAS={nas_copy} 尺寸={fsz})")
+                    audit({"ts": datetime.now().isoformat(timespec="seconds"), "act": "purge", "loc": loc,
+                           "name": f.name, "size": fsz, "others": len(others), "nas_copy": nas_copy})
                 else:
-                    log(f"PROTECT {loc}:{f.name} (剩{len(others)}份/冷档{cold_ok})")
+                    log(f"PROTECT {loc}:{f.name} (剩{len(others)}份/NAS副本{nas_copy})")
 
     # 补齐
     for c in plan["copies"]:

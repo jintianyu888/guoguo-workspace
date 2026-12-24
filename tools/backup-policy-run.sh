@@ -5,7 +5,8 @@
 set -uo pipefail
 cd /home/j/.openclaw/workspace || exit 1
 export PATH=/home/j/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
-LK=state/work/backup-policy.lock
+# 2026-12-24：包装器自己的锁用独立文件，否则它持有的 flock 会让子进程 --apply 自锁报 BUSY（自动删除永远不生效）
+LK=state/work/backup-policy-run.lock
 exec 9>"$LK"
 flock -n 9 || { echo "$(date '+%F %T') SKIP 已有实例" >> state/work/backup-policy.log; exit 0; }
 # 先刷新总账（state/ledger/backups.db），策略与报表都以账本为准
