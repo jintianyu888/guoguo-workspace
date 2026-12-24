@@ -23,6 +23,8 @@ r=c.execute("select title from tasks where no=?",("${NO:-0}",)).fetchone()
 print((r[0] if r else "")[:60])
 EOF
 )
+# 2026-12-24 修：no=0 是 12-07 已关闭的旧任务（升级 B 机 OpenClaw），拿它播报会张冠李戴（backup 18:35-18:40 连发 3 条触发刷屏静音）
+if [ -z "${NO:-}" ] || [ "${NO:-0}" = "0" ]; then TITLE="（未关联任务号）"; fi
 [ -z "$NEXT" ] && NEXT="继续推进在办任务（见 20:30 晚间简报）"
 WHO=$(python3 - <<EOF
 import sqlite3

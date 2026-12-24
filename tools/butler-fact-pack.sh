@@ -1,6 +1,7 @@
 #!/bin/bash
 # butler-fact-pack.sh v1.0 — 通用管家自审事实包（零 token）
 set -u
+W=/home/j/.openclaw/workspace
 A=${1:-}
 case "$A" in
   work) WS=/home/j/openclaw-workspaces/work ;;
@@ -18,7 +19,7 @@ mkdir -p "$WS/state/self-review"
   echo "## 网关"
   curl -s -o /dev/null -w 'HTTP %{http_code}\n' --max-time 5 http://127.0.0.1:18789/health 2>/dev/null || echo 'HTTP 不可达'
   echo "## 磁盘"
-  df -h / /mnt/x /mnt/d /mnt/e /mnt/h 2>/dev/null | awk 'NR==1 || /^\/dev/ {print}' | head -8
+  timeout 20 df -h / /mnt/x /mnt/d /mnt/e /mnt/h 2>/dev/null | head -8  # 2026-12-24 修：原 awk 只留 /dev 行，Windows 盘 X:/D:/E:/H: 全被过滤掉
   echo "## cron 错误任务"
   # 2026-12-22 修（连 5 天采集失败）：加 automations 备选命令 + 容忍前导非 JSON 噪声 + 失败留证
   _CJ=""; _ERRT=/tmp/.fp-cron-err.$$

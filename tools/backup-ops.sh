@@ -7,7 +7,7 @@ W=/home/j/.openclaw/workspace
 LOG=$W/state/work/backup-ops.log
 V="${1:-}"
 say(){ echo "$*"; echo "[$(date '+%F %T')] $V | $*" >> "$LOG"; }
-reject(){ echo "拒绝：未知动词 '$V'。可用: status report verify retain-dry drill-last space"; exit 2; }
+reject(){ echo "拒绝：未知动词 '$V'。可用: status report verify retain-dry drill-last space hash"; exit 2; }
 
 case "$V" in
   status)
@@ -25,5 +25,7 @@ case "$V" in
   retain-dry)  DRY_RUN=1 bash "$W/tools/backup-retain.sh" 2>&1 | tail -30 ;;
   drill-last)  ls -t "$W"/state/backup-drill/*.md 2>/dev/null | head -1 | xargs -r sed -n '1,40p' ;;
   space)       du -sh /mnt/d/openclaw-backups /mnt/e/openclaw-backups /mnt/h/openclaw-backups /mnt/x/openclaw-backups 2>/dev/null ;;
+  hash)        # 2026-12-24 加：补 hash 动词（write-latest 四盘；锁=state/work/.backup.lock 全程、CONFLICT 保护在 backup-hash.sh 内）
+               bash "$W/tools/backup-hash.sh" write-latest /mnt/d/openclaw-backups /mnt/e/openclaw-backups /mnt/h/openclaw-backups /mnt/x/openclaw-backups ;;
   *) reject ;;
 esac
