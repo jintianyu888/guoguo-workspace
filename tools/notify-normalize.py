@@ -127,8 +127,19 @@ def normalize(text, source='自动脚本', owner='未标注', cls=None):
     out = [icon + ' ' + name + '｜' + title] + body + ['—来源 ' + source + '｜归属 ' + owner + '｜' + stamp]
     return '\n'.join(out)
 
+# 2026-12-24 主公截图：飞书把正文里裸 HH:MM 识别成「时间实体」，深色模式字色发黑看不清
+#（截图证据：19:41 变灰黑；12-24 19:39 这类带日期的不受影响）。
+# 出站前在时间冒号后插零宽空格（肉眼无差），打断实体识别；不动 IP/URL（前面是数字、点、斜杠时不匹配）。
+_ZWSP = '\u200b'
+_TIME_RX = re.compile(r'(?<![\d:/.])((?:[01]?\d|2[0-3])):([0-5]\d)(?::([0-5]\d))?(?!\d)')
+
+def defuse_times(s):
+    def _rep(m):
+        return m.group(0).replace(':', ':' + _ZWSP)
+    return _TIME_RX.sub(_rep, s)
+
 if __name__ == '__main__':
     src = sys.argv[1] if len(sys.argv) > 1 else '自动脚本'
     own = sys.argv[2] if len(sys.argv) > 2 else '未标注'
     cls = sys.argv[3] if len(sys.argv) > 3 else None
-    sys.stdout.write(normalize(sys.stdin.read(), src, own, cls))
+    sys.stdout.write(defuse_times(normalize(sys.stdin.read(), src, own, cls)))

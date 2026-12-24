@@ -6,7 +6,7 @@
   3) 没 playbook 或修不好 → 落 state/ops/unhandled.jsonl + 推飞书一条（6h 去重）
 用法: ops-tick.py [--dry]
 """
-import json, os, re, subprocess, sys, time, fcntl
+import json, os, re, shlex, subprocess, sys, time, fcntl
 
 W = "/home/j/.openclaw/workspace"
 OPS = os.path.join(W, "state/ops")
@@ -89,7 +89,8 @@ def append(p, obj):
         f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
 def notify(msg):
-    sh("bash %s/tools/notify.sh %s" % (W, json.dumps(msg)), timeout=60)
+    # 2026-12-24 修：json.dumps 会把中文/emoji 变成字面 \uXXXX 发出去（截图里 \u26a0\ufe0f ops-tick 乱码）；改 shlex.quote
+    sh("bash %s/tools/notify.sh %s" % (W, shlex.quote(msg)), timeout=60)
 
 def main():
     os.makedirs(OPS, exist_ok=True)
