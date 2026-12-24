@@ -127,6 +127,32 @@ def regression_hits(text):
     return len(re.findall(pats, text, re.I))
 
 
+def _zh_batch(eng):
+    """2026-12-24 主公令：升级播报不许出英文——走本机 translate-zh.py（带缓存），失败回落原文。"""
+    if not eng:
+        return []
+    try:
+        p = subprocess.run([sys.executable, os.path.join(WS, "tools/translate-zh.py")],
+                           input="\n".join(eng), capture_output=True, text=True, timeout=240)
+        tr = [x.strip() for x in p.stdout.splitlines() if x.strip()]
+        if len(tr) == len(eng):
+            return tr
+    except Exception:
+        pass
+    return list(eng)
+
+
+def zh_bullets(items):
+    eng = [re.sub(r"^【[^】]+】\s*", "", x) for x in items]
+    tr = _zh_batch(eng)
+    out = []
+    for i, x in enumerate(items):
+        m = re.match(r"^(【[^】]+】)\s*(.*)$", x)
+        label = m.group(1) if m else ""
+        out.append(label + tr[i])
+    return out
+
+
 def score_now(to, post_text, integrity_ok, agents, cron, snapshot, health, notes_text):
     stable = 20 if health == "200" else 0
     stable += 20 if "PASS" in (post_text or "") else 0
@@ -268,7 +294,8 @@ def generate(frm, to, append_score=True):
     path = os.path.join(REPORTS, f"upgrade-report-{rid}.md")
 
     # 摘要段
-    mp_text = "\n".join(f"- {x}" for x in mp) if mp else "- 未命中自动重点规则"
+    mp_show = zh_bullets(mp) if mp else []
+    mp_text = "\n".join(f"- {x}" for x in mp_show) if mp_show else "- 未命中自动重点规则"
     md = [f"# 升级报告 — OpenClaw {frm} → {to}", "",
           f"生成：{ts}｜结果：{result}｜耗时：{duration_text(start, end)}",
           f"时间：{start or '未采集'} → {end or '未采集'}", "",
@@ -296,8 +323,9 @@ def generate(frm, to, append_score=True):
            "## 四、这版变化（重点 / 主要变化 / 影响面）", "", "### 主公重点", "", mp_text, "", "### 主要变化（前 8 条）", ""]
     sec = re.search(r"## 这版改了什么[^\n]*\n(.*?)(?=\n## |\Z)", notes_text, re.S)
     digs = [x.strip("- ").strip() for x in (sec.group(1).splitlines() if sec else []) if x.strip().startswith("- ")][:8]
-    for d in digs:
-        md.append(f"- {d[:240]}")
+    digs_show = _zh_batch(digs)
+    for d in digs_show:
+        md.append(f"- {d[:400]}")
     md += ["", "### 对我们系统的影响", ""]
     try:
         for x in UC.impacts(notes_text):

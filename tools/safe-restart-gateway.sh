@@ -81,15 +81,23 @@ backup_running() {
 if [ "$FORCE" = "0" ] && backup_running; then FAIL="$FAIL backup_running${BR_WHY:+[$BR_WHY]}"; fi
 if [ "$FORCE" = "0" ] && upgrade_running; then FAIL="$FAIL upgrade_running"; fi
 if [ "$FORCE" = "0" ] && [ -f "$W/state/work/.watchdog-pause" ]; then FAIL="$FAIL maintenance_pause"; fi
-# 2026-11-12 决策组 D-20261112-002 条件落地：TMPDIR 指向 /dev/shm/oc-tmp，
-#   tmpfs 写满是硬失败，故重启前必须确认：容量够、目录在、可写。
-#   任一不达标即放弃本次重启（沿用失败即取消的既有语义）。
-SHM_AVAIL_M=$(df -m --output=avail /dev/shm 2>/dev/null | tail -1 | tr -dc '0-9')
-if [ -z "${SHM_AVAIL_M:-}" ] || [ "${SHM_AVAIL_M:-0}" -lt 8192 ]; then FAIL="$FAIL shm_too_small(${SHM_AVAIL_M:-0}M)"; fi
-if [ ! -d /dev/shm/oc-tmp ]; then FAIL="$FAIL shm_tmpdir_missing"; fi
-if [ -d /dev/shm/oc-tmp ]; then
-  probe="/dev/shm/oc-tmp/.preflight-$$"
-  if ! ( : > "$probe" ) 2>/dev/null; then FAIL="$FAIL shm_not_writable"; else rm -f "$probe"; fi
+# 2026-12-24 果果：修 shm_tmpdir_missing 根因。12-18 OOM 修复已把 TMPDIR 从 /dev/shm/oc-tmp
+#   移到 /home/j/.openclaw/tmp（见 10-tmpdir.conf），旧检查仍硬查 /dev/shm/oc-tmp，
+#   tmpfs 一清空（wsl --shutdown / 整机重启）就误拦 08:00 重启。
+#   改为读网关实际 TMPDIR：落在 tmpfs 才查容量（>=8G），目录在则实测可写，
+#   目录缺失但父目录可写＝放行（drop-in ExecStartPre 会建）。
+GW_TMPDIR=$(systemctl --user show openclaw-gateway -p Environment 2>/dev/null | tr ' ' '\n' | sed -n 's/^TMPDIR=//p' | head -1)
+GW_TMPDIR=${GW_TMPDIR:-${TMPDIR:-/tmp}}
+GW_TT=$(df --output=fstype "$( [ -d "$GW_TMPDIR" ] && echo "$GW_TMPDIR" || dirname "$GW_TMPDIR" )" 2>/dev/null | tail -1 | tr -d ' ')
+if [ "$GW_TT" = "tmpfs" ]; then
+  GW_AVAIL_M=$(df -m --output=avail "$GW_TMPDIR" 2>/dev/null | tail -1 | tr -dc '0-9')
+  if [ -z "${GW_AVAIL_M:-}" ] || [ "${GW_AVAIL_M:-0}" -lt 8192 ]; then FAIL="$FAIL tmp_too_small($GW_TMPDIR:${GW_AVAIL_M:-0}M)"; fi
+fi
+if [ -d "$GW_TMPDIR" ]; then
+  probe="$GW_TMPDIR/.preflight-$$"
+  if ! ( : > "$probe" ) 2>/dev/null; then FAIL="$FAIL tmpdir_not_writable($GW_TMPDIR)"; else rm -f "$probe"; fi
+elif [ ! -w "$(dirname "$GW_TMPDIR")" ]; then
+  FAIL="$FAIL tmpdir_missing($GW_TMPDIR)"
 fi
 OLD_PID=$(pid_of)
 log "体检: config=[$VAL] old_pid=${OLD_PID:-none} failed=[${FAIL:-无}]"

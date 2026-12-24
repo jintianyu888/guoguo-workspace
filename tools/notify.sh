@@ -32,20 +32,43 @@ fi
 if [ -z "${NOTIFY_AGENT:-${OPENCLAW_AGENT_ID:-${OC_AGENT_ID:-${OC_AGENT:-}}}}" ] && [ -n "${_G_SRC:-}" ] && [ "$_G_SRC" != "notify.sh" ]; then
   _G_AGENT="sys:$_G_SRC"
 fi
+# ── 2026-12-24 主公令：三分类 --class alert|maint|report（警报/维护/播报，互不串门）──
+_CLS_GIVEN=0; NOTIFY_CLASS=""; _NARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --class) [ $# -ge 2 ] || { echo "notify.sh: --class 缺少值（alert|maint|report）" >&2; exit 2; }
+             NOTIFY_CLASS="$2"; _CLS_GIVEN=1; shift 2;;
+    --class=*) NOTIFY_CLASS="${1#--class=}"; _CLS_GIVEN=1; shift;;
+    *) _NARGS+=("$1"); shift;;
+  esac
+done
+if [ ${#_NARGS[@]} -gt 0 ]; then set -- "${_NARGS[@]}"; else set --; fi
+case "$NOTIFY_CLASS" in ""|alert|maint|report) ;; *) echo "notify.sh: 非法 --class=$NOTIFY_CLASS（只许 alert|maint|report）" >&2; exit 2;; esac
 # 级别：--alert/--p0 在闸门前就解析（修旧 bug：CLI --alert 曾被当 normal）；NOTIFY_IMPORTANT=1 → important（只认显式标记）
 _G_LEVEL="normal"
 for _ga in "$@"; do
   case "$_ga" in --alert|--p0) NOTIFY_ALERT=1; _G_LEVEL="alert" ;; --digest) NOTIFY_DIGEST=1 ;; esac
 done
-# 2026-12-19 主公令：告警就是告警的事——带 🚨 / 告警｜ 的一律走果果警告(webhook)，不许混进维护管家通道
-case "$*" in
-  🚨*|*告警｜*|*【告警】*) NOTIFY_ALERT=1 ;;
-esac
+# 显式 --alert/--p0 永远压倒 --class 降级（防真告警被设成 report 漏掉）
+if [ "${NOTIFY_ALERT:-0}" = "1" ]; then
+  if [ -n "$NOTIFY_CLASS" ] && [ "$NOTIFY_CLASS" != "alert" ]; then
+    echo "$(date '+%F %T') CONFLICT --alert overrides --class=$NOTIFY_CLASS: $(printf '%s' "$*" | head -c 120)" >> /home/j/.openclaw/workspace/state/notify/class-conflicts.log
+  fi
+  NOTIFY_CLASS="alert"
+fi
+# legacy 未传 class：仅文本显式带 🚨/告警｜/【告警】按 alert，其余按 report；记 unclassified 供迁移核对
+if [ -z "$NOTIFY_CLASS" ]; then
+  case "$*" in 🚨*|*告警｜*|*【告警】*) NOTIFY_CLASS="alert";; *) NOTIFY_CLASS="report";; esac
+  mkdir -p /home/j/.openclaw/workspace/state/notify
+  printf '%s\t%s\t%s\n' "$(date '+%F %T')" "$NOTIFY_CLASS" "$(printf '%s' "$*" | head -c 160)" >> /home/j/.openclaw/workspace/state/notify/unclassified.log
+fi
+[ "$NOTIFY_CLASS" = "alert" ] && NOTIFY_ALERT=1
 # 2026-12-19 修：调用方把「--important 文本」整体当一个参数传时，旧代码只认单独的 --important 标记
 case "$*" in --important\ *) NOTIFY_IMPORTANT=1 ;; esac
-# 2026-12-19 主公令：告警分级 1-5 级（🚨 图标个数）；只有告警/重要消息才加级别图标
-_ALV="${NOTIFY_LV:-}"
-if [ -n "$_ALV" ] || [ "${NOTIFY_ALERT:-0}" = "1" ] || [ "${NOTIFY_IMPORTANT:-0}" = "1" ]; then
+# 2026-12-24：告警分级 1-5 级图标只对 alert 类生效（维护/播报不再被关键词判成 🚨）
+_ALV=""
+if [ "${NOTIFY_ALERT:-0}" = "1" ]; then
+  _ALV="${NOTIFY_LV:-}"
   if [ -z "$_ALV" ]; then _ALV="$(python3 /home/j/.openclaw/workspace/tools/alert-level.py --auto "$*" 2>/dev/null || echo 3)"; fi
   case "$_ALV" in 4|5) NOTIFY_ALERT=1 ;; esac
 fi
@@ -224,7 +247,7 @@ if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
 fi
 # ── 2026-12-10 主公令：统一消息格式（图标/标题/要点/来源行）──
 if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
-  _NMSG=$(printf '%s' "$MSG" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "${_srcl:-自动脚本}" "${_ownl:-未标注}" 2>/dev/null)
+  _NMSG=$(printf '%s' "$MSG" | python3 /home/j/.openclaw/workspace/tools/notify-normalize.py "${_srcl:-自动脚本}" "${_ownl:-未标注}" "${NOTIFY_CLASS:-report}" 2>/dev/null)
   [ -n "$_NMSG" ] && MSG="$_NMSG"
 fi
 # 2026-12-19 主公令：按级别补 🚨 图标前缀（1 级 🚨 … 5 级 🚨🚨🚨🚨🚨）

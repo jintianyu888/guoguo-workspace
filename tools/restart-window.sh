@@ -11,7 +11,8 @@ Q=$W/state/work/restart-queue.md
 LOG=$W/state/work/restart-window.log
 mkdir -p "$(dirname "$LOG")"
 say(){ printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG"; }
-notify(){ NOTIFY_IMPORTANT=1 timeout 60 bash "$W/tools/notify.sh" "$1" >/dev/null 2>&1 || true; }
+notify(){ NOTIFY_IMPORTANT=1 timeout 60 bash "$W/tools/notify.sh" --class maint "$1" >/dev/null 2>&1 || true; }
+notify_alert(){ timeout 60 bash "$W/tools/notify.sh" --alert "$1" >/dev/null 2>&1 || true; }
 
 say "===== 重启窗口开始 dry=$DRY ====="
 
@@ -185,7 +186,7 @@ if [ "$H" = "200" ]; then
               notify "【升级完成】已升级到 $TGTUP，13 项自检通过"
             else
               say "升级失败（按技能自动回滚）"
-              notify "【升级失败】$TGTUP 安装未通过验收，已自动回滚，详见 state/work/upgrade-panel.log"
+              notify_alert "【升级失败】$TGTUP 安装未通过验收，已自动回滚，详见 state/work/upgrade-panel.log"
             fi
             rm -f "$W/state/work/.upgrade-armed" "$W/state/work/.upgrade-approved" ;;
           *) say "体检未通过（$POST）→ 不升级"
@@ -208,7 +209,7 @@ if [ "$H" = "200" ]; then
   # 2026-12-20：补发重启窗内因网关未就绪入队的通知
   timeout 120 bash "$W/tools/notify-flush.sh" >/dev/null 2>&1 || true
 else
-  NOTIFY_ACCOUNT=default notify "【重启后异常】网关 health=$H，看门狗与自救已介入。"
+  NOTIFY_ACCOUNT=default notify_alert "【重启后异常】网关 health=$H，看门狗与自救已介入。"
 fi
 python3 "$W/tools/activity.py" clear >/dev/null 2>&1 || true
 rm -f "$W/state/work/.restart-in-progress"
