@@ -7,7 +7,7 @@ import json, subprocess, sqlite3, os, sys
 W = '/home/j/.openclaw/workspace'
 HEAVY_NAMES = ('全量备份','哈希','镜像','恢复演练','T1','T2','杀毒','归档','batch-extract','镜像校验','一致性')
 GUARD = ('guard','watchdog','哨兵','保险','sentinel','心跳','heartbeat')
-ALLOW = ('告警双审修正','年结','新闻简报','自派工','每日审查')  # 与 r25-l3-window.sh 同白名单（2026-12-05 批准：按交付时段/调度类）
+ALLOW = ('告警双审修正','年结','新闻简报','自派工','每日审查','日审')  # 与 r25-l3-window.sh 同白名单（2026-12-05 批准：按交付时段/调度类）
 def is_heavy(name, body, avg):
     if any(k in name for k in GUARD): return False
     if avg >= 600: return True

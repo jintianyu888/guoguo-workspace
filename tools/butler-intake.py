@@ -183,7 +183,7 @@ def cmd_digest(a):
             per[name] = {'rv': rv, 'sc': sc, 'wl': wl, 'dk': dk,
                          'rep': [r for r in reps if r['agent'] == name]}
     all_good = [r for r in reps if r['kind'] == 'good']
-    all_bad = [r for r in reps if r['kind'] == 'bad']
+    all_bad = [r for r in reps if r['kind'] in ('bad', 'alert')]
     all_opt = [r for r in reps if r['kind'] == 'opt']
     scans_new = [(n, s) for n, d in per.items() for s in d['sc'] if (s.get('verdict') in ('adopt', 'watch'))]
     silent = sorted(set(dirs) - set(per))
@@ -238,7 +238,7 @@ def main():
     sub = ap.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('report')
     r.add_argument('--agent', required=True)
-    r.add_argument('--kind', required=True, choices=['good', 'bad', 'opt'])
+    r.add_argument('--kind', required=True, choices=['good', 'bad', 'opt', 'alert'])
     r.add_argument('--text', required=True)
     r.add_argument('--evidence', default='')
     r.set_defaults(fn=cmd_report)

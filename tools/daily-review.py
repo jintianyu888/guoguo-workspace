@@ -89,7 +89,7 @@ def main():
             extra = ''
         hit = bool(re.search(kw, out, re.M)) if kw else False
         bad = rc != 0 or (hit and not (key == 'intake'))
-        if key in ('intake', 'inbox'):
+        if key in ('intake', 'inbox', 'alerts'):
             bad = False  # 仅展示信息，不算红
         rows.append({'key': key, 'title': title, 'rc': rc, 'bad': bad, 'hit': hit,
                      'summary': summarize(out), 'extra': extra, 'chars': len(out)})

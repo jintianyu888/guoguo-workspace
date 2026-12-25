@@ -33,6 +33,9 @@ def main():
         items.append((t,j.get('name'),e)); 
         pk=(j.get('payload') or {}).get('kind')
         is_token = pk=='agentTurn'
+        # 2026-12-25 主公令：日审A 11:30 / 日审B 18:00 提前到半价窗起点，豁免撞窗判定
+        if '日审' in (j.get('name') or ''):
+            continue
         HEAVY=('备份','镜像','校验','哈希','演练','清理','互备','快照','杀毒','解压')
         is_heavy = (not is_token) and any(k in (j.get('name') or '') for k in HEAVY)
         for label in ['断网窗','重启红区','早高峰','午高峰']:
