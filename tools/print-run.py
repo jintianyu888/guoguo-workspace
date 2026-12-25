@@ -10,6 +10,7 @@
   print-run.py --confirm [--wait 240]              # 接 --submit，轮询计数器等出纸（0/4）
   print-run.py --allow-problem -- <命令...>          # 明知缺纸也要送（谨慎）
   print-run.py --dry -- <命令...>                    # 只自检不送印
+  print-run.py --no-blank-guard -- <命令...>         # 跳过送印前白页预检（默认开）
 
 退出码:
   0 出纸已确认（计数器增加）
@@ -25,6 +26,8 @@ STATUS = os.path.join(HERE, "printer-status.py")
 STATE_DIR = os.environ.get("PRINT_STATE_DIR", "/home/j/.openclaw/workspace/state/print")
 LOG = os.path.join(STATE_DIR, "print-run.log")
 PENDING = os.path.join(STATE_DIR, "pending.json")
+BLANK_GUARD_PCT = 0.2   # 白页阈值：100dpi 渲染页面暗像素占比低于此百分比判疑似白页
+BLANK_GUARD_DPI = 100
 
 
 def call(args, timeout=120):
@@ -90,12 +93,54 @@ def wait_confirm(base, t0, a, cmd):
     return 4
 
 
+def blank_guard(pdfs):
+    """送印前白页预检：100dpi 渲染，暗像素占比 < BLANK_GUARD_PCT 判疑似白页。
+
+    返回 True=命中白页要阻断；False=通过/无 PDF/检测不可用。
+    任何异常一律放行（宁可漏检不可误拦）。
+    """
+    try:
+        import pypdfium2 as pdfium
+    except Exception as e:  # noqa: BLE001
+        print("· 白页预检跳过（pypdfium2 不可用：%s）" % e, flush=True)
+        return False
+    hits = []
+    for path in pdfs:
+        name = os.path.basename(path)
+        try:
+            doc = pdfium.PdfDocument(path)
+            n = len(doc)
+            lo, lo_page = None, 0
+            for i in range(n):
+                pg = doc[i].render(scale=BLANK_GUARD_DPI / 72.0).to_pil().convert("L")
+                hist = pg.histogram()
+                dark = sum(hist[:201])                # 灰度 <=200 视为墨
+                tot = float(pg.width * pg.height) or 1.0
+                pct = 100.0 * dark / tot
+                if lo is None or pct < lo:
+                    lo, lo_page = pct, i + 1
+                if pct < BLANK_GUARD_PCT:
+                    hits.append((name, i + 1, pct))
+            if lo is not None:
+                print("· 白页预检：%s %d 页，最低暗像素 %.3f%%（第 %d 页）" % (name, n, lo, lo_page), flush=True)
+        except Exception as e:  # noqa: BLE001
+            print("· 白页预检异常（忽略，继续）：%s: %s" % (name, e), flush=True)
+    if hits:
+        print("✗ 白页预检不通过（疑似白页），已停止送印：", flush=True)
+        for name, pno, pct in hits:
+            print("   · %s 第 %d 页：暗像素 %.3f%%（< %.1f%%）" % (name, pno, pct, BLANK_GUARD_PCT), flush=True)
+        log("BLANK-GUARD blocked " + " ; ".join("%s#p%d=%.3f%%" % h for h in hits))
+        return True
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--wait", type=int, default=240, help="等待出纸确认的最长秒数（默认 240）")
     ap.add_argument("--poll", type=int, default=5, help="轮询间隔秒（默认 5）")
     ap.add_argument("--allow-problem", action="store_true", help="自检异常也照样送印")
     ap.add_argument("--dry", action="store_true", help="只跑自检，不送印")
+    ap.add_argument("--no-blank-guard", action="store_true", help="跳过送印前白页预检（默认开）")
     ap.add_argument("--submit", action="store_true", help="送印后立刻返回（退出码 6），等待用 --confirm")
     ap.add_argument("--confirm", action="store_true", help="读取 --submit 留下的基线，轮询等出纸")
     ap.add_argument("--paper", choices=["a4", "a3"], help="本次纸型，只校验对应纸盒（A4=盒1，A3=盒2）")
@@ -152,6 +197,13 @@ def main():
         return 3
     for n in st.get("notes") or []:
         print("· 提示：%s" % n)
+
+    # 1.5) 白页预检（默认开；--no-blank-guard 可关；异常放行）
+    if not a.no_blank_guard:
+        _pdfs = [x for x in cmd if x.lower().endswith(".pdf") and os.path.isfile(x)]
+        if _pdfs and blank_guard(_pdfs):
+            return 3
+
     if a.dry:
         print("✓ 自检通过（dry-run，未送印）")
         return 0
