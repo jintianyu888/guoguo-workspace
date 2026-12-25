@@ -14,6 +14,7 @@ SIG = os.path.join(OPS, "signals.jsonl")
 STATE = os.path.join(OPS, "state.json")
 LEDGER = os.path.join(OPS, "ops-ledger.jsonl")
 UNH = os.path.join(OPS, "unhandled.jsonl")
+ROUTES = os.path.join(OPS, "routes.json")
 PB = os.path.join(OPS, "playbooks.json")
 LOCK = os.path.join(OPS, ".ops-tick.lock")
 DRY = "--dry" in sys.argv
@@ -88,9 +89,63 @@ def append(p, obj):
     with open(p, "a", encoding="utf-8") as f:
         f.write(json.dumps(obj, ensure_ascii=False) + "\n")
 
+TASKS_CLI = os.path.join(W, "tools/tasks-db.py")
+TASKS_JSON = os.path.join(W, "state/tasks/tasks.json")
+
+def next_task_no():
+    try:
+        subprocess.run(["python3", TASKS_CLI, "export"], capture_output=True, text=True, timeout=20)
+        items = json.load(open(TASKS_JSON, encoding="utf-8")).get("items", [])
+        return max([x.get("no", 0) for x in items] + [0]) + 1
+    except Exception:
+        return None
+
+def create_task(s, route, ev):
+    """按 routes.json 建任务（走官方 tasks-db.py，必须带 verify）。返回 no / 'dup' / None"""
+    no = next_task_no()
+    if not no:
+        return None
+    owner = route.get("owner") or "main"
+    title = (route.get("title") or "ops 信号 {sig}：{subject}") + "｜" + str(s.get("subject"))
+    title = title.format(sig=s.get("sig"), subject=s.get("subject"))[:160]
+    verify = route.get("verify") or "python3 tools/ops-status.py"
+    note = "来自 ops-tick 信号 %s|%s：%s" % (s.get("sig"), s.get("subject"), ev[:120])
+    args = ["python3", TASKS_CLI, "add", str(no), title, "prio=%d" % int(route.get("prio", 2)),
+            "group=" + owner, "verify=" + verify, "note=" + note]
+    rc, out = sh(" ".join(shlex.quote(a) for a in args), timeout=60)
+    if rc == 0:
+        return no
+    if rc == 6:
+        return "dup"
+    return None
+
 def notify(msg):
     # 2026-12-24 修：json.dumps 会把中文/emoji 变成字面 \uXXXX 发出去（截图里 \u26a0\ufe0f ops-tick 乱码）；改 shlex.quote
     sh("bash %s/tools/notify.sh %s" % (W, shlex.quote(msg)), timeout=60)
+
+def _load_active_migration(state):
+    """旧版 signals.jsonl 只有 open → 迁移成 active 表，first_at 从现在算起（避免老信号瞬间刷屏）。"""
+    if "active" in state:
+        return state
+    state["active"] = {}
+    if not os.path.exists(SIG):
+        return state
+    last = {}
+    for line in open(SIG, encoding="utf-8"):
+        try:
+            r = json.loads(line)
+            last[r.get("sig") + "|" + r.get("subject")] = r
+        except Exception:
+            pass
+    t = stamp()
+    for key, r in last.items():
+        if r.get("status") in ("open", "escalated", "l3"):
+            state["active"][key] = {"sig": r.get("sig"), "subject": r.get("subject"),
+                                    "first_at": now(), "first_at_str": t, "status": "open",
+                                    "attempts": 0, "evidence": (r.get("evidence") or "")[:180],
+                                    "migrated_from": r.get("at")}
+    return state
+
 
 def main():
     os.makedirs(OPS, exist_ok=True)
@@ -101,31 +156,97 @@ def main():
         print("another ops-tick running"); return 0
 
     pbs = load_json(PB, {})
+    routes = load_json(ROUTES, {})
+    created_count = [0]
     state = load_json(STATE, {"seen": {}, "notified": {}})
+    state = _load_active_migration(state)
+    state.setdefault("active", {})
     sigs = detect()
+    active = {s["sig"] + "|" + s["subject"]: s for s in sigs}
     log = []
 
-    for s in sigs:
-        key = s["sig"] + "|" + s["subject"]
-        # 30 分钟去重
+    if DRY:
+        print("DRY signals=%d tracked=%d" % (len(sigs), len(state["active"])))
+        for s in sigs:
+            print(" ", s["sig"], s["subject"], pbs.get(s["sig"], {}).get("desc", "NO_PLAYBOOK"))
+        return 0
+
+    # 1) 信号已消失 → fixed
+    for key in list(state["active"].keys()):
+        if key in active:
+            continue
+        rec = state["active"].pop(key)
+        dur = now() - int(rec.get("first_at", now()))
+        append(SIG, {"sig": rec.get("sig"), "subject": rec.get("subject"), "status": "fixed",
+                     "at": stamp(), "first_at": rec.get("first_at_str"), "duration_s": dur,
+                     "evidence": (rec.get("evidence") or "")[:180]})
+        append(LEDGER, {"ts": stamp(), "key": key, "result": "closed", "duration_s": dur})
+        state["notified"].pop(key, None)
+        log.append({"ts": stamp(), "key": key, "result": "closed"})
+
+    # 2) 活跃信号：状态机 open → escalated(30m) → l3(24h) → fixed
+    for key, s in active.items():
+        rec = state["active"].get(key)
+        if rec is None:
+            rec = {"sig": s["sig"], "subject": s["subject"], "first_at": now(),
+                   "first_at_str": stamp(), "status": "open", "attempts": 0,
+                   "evidence": (s.get("evidence") or "")[:180]}
+            state["active"][key] = rec
+            append(SIG, dict(s, status="open", at=stamp(), first_at=rec["first_at_str"]))
+        age = now() - int(rec["first_at"])
+        if rec["status"] == "open" and age >= 1800:
+            route = routes.get(s["sig"]) or {"owner": "main", "prio": 2}
+            tno = None
+            if created_count[0] < 3:
+                res = create_task(s, route, s.get("evidence") or "")
+                if res == "dup":
+                    rec["task_dup"] = True
+                elif res:
+                    tno = res
+                    created_count[0] += 1
+            if tno:
+                rec["status"] = "tasked"
+                rec["task_no"] = tno
+                rec["escalated_at"] = stamp()
+                append(SIG, {"sig": s["sig"], "subject": s["subject"], "status": "tasked",
+                             "at": stamp(), "first_at": rec["first_at_str"], "age_s": age,
+                             "task_no": tno, "owner": route.get("owner", "main"),
+                             "evidence": (s.get("evidence") or "")[:180]})
+                notify("🧾 ops-tick 派单 #%s: %s %s → %s（30分钟未闭环）" % (
+                    tno, s["sig"], s["subject"], route.get("owner", "main")))
+                log.append({"ts": stamp(), "key": key, "result": "tasked", "task_no": tno})
+            else:
+                rec["status"] = "escalated"
+                rec["escalated_at"] = stamp()
+                append(SIG, {"sig": s["sig"], "subject": s["subject"], "status": "escalated",
+                             "at": stamp(), "first_at": rec["first_at_str"], "age_s": age,
+                             "evidence": (s.get("evidence") or "")[:180]})
+                notify("⚠️ ops-tick 30分钟未闭环: %s %s | %s" % (s["sig"], s["subject"], (s.get("evidence") or "")[:120]))
+                log.append({"ts": stamp(), "key": key, "result": "escalated"})
+        elif rec["status"] in ("escalated", "tasked") and age >= 86400 and not rec.get("l3"):
+            rec["l3"] = stamp()
+            append(SIG, {"sig": s["sig"], "subject": s["subject"], "status": "l3",
+                         "at": stamp(), "first_at": rec["first_at_str"], "age_s": age,
+                         "evidence": (s.get("evidence") or "")[:180]})
+            notify("🔴 ops-tick 24小时未闭环: %s %s | %s" % (s["sig"], s["subject"], (s.get("evidence") or "")[:120]))
+            log.append({"ts": stamp(), "key": key, "result": "l3"})
+
+        # 30 分钟内不重复跑 playbook
         if now() - int(state["seen"].get(key, 0)) < 1800:
             continue
         state["seen"][key] = now()
-        s["at"] = stamp()
-        append(SIG, dict(s, status="open"))
+        rec["attempts"] = int(rec.get("attempts", 0)) + 1
         pb = pbs.get(s["sig"])
         if not pb:
-            append(UNH, dict(s, reason="no_playbook"))
+            if rec["attempts"] == 1:
+                append(UNH, dict(s, reason="no_playbook"))
             if now() - int(state["notified"].get(key, 0)) > 21600:
                 state["notified"][key] = now()
-                notify("⚠️ ops-tick 未处理信号: %s %s | %s" % (s["sig"], s["subject"], s["evidence"][:120]))
+                notify("⚠️ ops-tick 未处理信号: %s %s | %s" % (s["sig"], s["subject"], (s.get("evidence") or "")[:120]))
             log.append({"ts": stamp(), "key": key, "result": "no_playbook"})
             continue
         action = pb.get("action", "")
         cmd = action.replace("{subject}", s["subject"]).replace("{mount}", s["subject"])
-        if DRY:
-            log.append({"ts": stamp(), "key": key, "result": "dry", "cmd": cmd})
-            continue
         rc, out = sh(cmd, timeout=int(pb.get("timeout", 600)))
         time.sleep(1)
         still = [x for x in detect() if x["sig"] == s["sig"] and x["subject"] == s["subject"]]
@@ -133,8 +254,13 @@ def main():
         append(LEDGER, {"ts": stamp(), "key": key, "playbook": pb.get("desc", ""),
                         "cmd": cmd, "rc": rc, "fixed": bool(ok), "out": out[-300:]})
         if ok:
-            for k2 in (key,):
-                state["seen"].pop(k2, None)
+            append(SIG, {"sig": s["sig"], "subject": s["subject"], "status": "fixed",
+                         "at": stamp(), "first_at": rec["first_at_str"],
+                         "duration_s": now() - int(rec["first_at"]),
+                         "evidence": "playbook:" + pb.get("desc", "")})
+            state["active"].pop(key, None)
+            state["seen"].pop(key, None)
+            state["notified"].pop(key, None)
             log.append({"ts": stamp(), "key": key, "result": "fixed"})
         else:
             log.append({"ts": stamp(), "key": key, "result": "failed", "rc": rc})
@@ -150,6 +276,7 @@ def main():
     for l in log:
         print(" ", l)
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())

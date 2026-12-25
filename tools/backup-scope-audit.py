@@ -53,8 +53,21 @@ def latest_archive():
     f = max(fs, key=os.path.getmtime)
     return f, os.path.getsize(f)
 
+PROTECTED = []
+
+def prot_conflict(p, protected):
+    p = os.path.abspath(p)
+    for c in protected:
+        c = os.path.abspath(c)
+        if p == c or p.startswith(c + "/") or c.startswith(p + "/"):
+            return c
+    return None
+
 def apply_rule(r):
     p = r["path"]
+    pc = prot_conflict(p, PROTECTED)
+    if pc:
+        return "protected_refused:" + pc
     if os.path.islink(p):
         return "already_symlink"
     if not os.path.isdir(p):
@@ -85,6 +98,9 @@ def rollback():
     return 0
 
 def brief():
+    rules = load(RULES_P, {})
+    prot = rules.get("protected", [])
+    badprot = [c for c in prot if (not os.path.exists(c)) or os.path.islink(c)]
     if not os.path.exists(HIST):
         print("⚠️ 无备份范围审核记录"); return 1
     age = time.time() - os.path.getmtime(HIST)
@@ -98,9 +114,11 @@ def brief():
     flags = []
     if age > 36 * 3600: flags.append("审核记录超 36h 未更新")
     if um: flags.append("未归类大目录 %d 个" % len(um))
-    print("%s 备份范围审核：已剔除 %.1fG，待复核 %.1fG，未归类 %d 个（%s）；记录 %.1fh 前" % (
+    if badprot: flags.append("受保护项缺失/被软链: %s" % ",".join(badprot[:3]))
+    print("%s 备份范围审核：已剔除 %.1fG，待复核 %.1fG，未归类 %d 个，受保护项 %d/%d 完好（%s）；记录 %.1fh 前" % (
         "⚠️" if flags else "✅", last.get("excluded_bytes", 0) / 2**30,
-        last.get("review_bytes", 0) / 2**30, len(um), "; ".join(flags) or "无", age / 3600))
+        last.get("review_bytes", 0) / 2**30, len(um), len(prot) - len(badprot), len(prot),
+        "; ".join(flags) or "无", age / 3600))
     return 1 if flags else 0
 
 def main():
@@ -109,6 +127,8 @@ def main():
     if "--brief" in sys.argv:
         return brief()
     rules = load(RULES_P, {})
+    global PROTECTED
+    PROTECTED = rules.get("protected", [])
     roots = rules.get("roots", ["/home/j/.openclaw", "/home/j/openclaw-workspaces"])
     excl = rules.get("exclude", [])
     review = rules.get("review", [])
@@ -142,6 +162,8 @@ def main():
             for n in old:
                 p = os.path.join(d, n)
                 if os.path.islink(p): continue
+                if prot_conflict(p, PROTECTED):
+                    print("REFUSE protected:", p); continue
                 sz = du_bytes(p)
                 if APPLY:
                     dest = os.path.join(STORE, p.lstrip("/"))
@@ -158,7 +180,7 @@ def main():
 
     root_size = {rt: du_bytes(rt) for rt in roots}
     # 找未归类的大目录（深度<=2）
-    covered = [r["path"] for r in excl] + [r["path"] for r in review] + list(rules.get("keep", []))
+    covered = [r["path"] for r in excl] + [r["path"] for r in review] + list(rules.get("keep", [])) + [p["dir"] for p in rules.get("prune", [])]
     unmatched = []
     for rt in roots:
         try:

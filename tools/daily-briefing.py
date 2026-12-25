@@ -154,6 +154,20 @@ def build(slot):
         except Exception:
             pass
 
+    # ops 闭环健康度（2026-12-25 主公令：四数进 20:30 简报）
+    if slot == "evening":
+        try:
+            import subprocess as _sp2
+            _p = _sp2.run(["python3", os.path.join(WS, "tools/ops-status.py")],
+                          capture_output=True, text=True, timeout=30)
+            _o = (_p.stdout or "").strip().splitlines()
+            if _o:
+                L.append("\n▍ops 闭环")
+                for ln in _o[:4]:
+                    L.append("· " + ln.strip())
+        except Exception:
+            pass
+
     # 记录（2026-11-10 主公令：所有事情都要入账）
     if slot == "evening":
         try:

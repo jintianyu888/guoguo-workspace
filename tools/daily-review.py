@@ -29,6 +29,8 @@ CHECKS = [
     ('model',   '模型集中度',                'python3 tools/model-pool-model.py', 60, r'越线|rc=2'),
     ('inbox',   '我的未读收件',              "bash tools/agent-msg.sh list main | wc -l", 30, r'^([1-9][0-9]+)$'),
     ('intake',  '管家上报 digest',           'python3 tools/butler-intake.py digest --days 1', 90, r'DIGEST'),
+    ('backup_scope', '备份范围审核（瘦身）',   'python3 tools/backup-scope-audit.py --brief', 60, r'⚠️'),
+    ('ops_signals', 'ops 信号闭环',            'python3 tools/ops-status.py', 30, r'⚠️|🔴'),
 ]
 
 
