@@ -57,15 +57,15 @@ NVR_PASS = ENV.get("HIK_NVR_PASS", "")
 # ── 通道映射（从 nvr-scan-daily.sh 推断 + AGENTS.md 房间名）──
 # NVR 通道号 → 房间名 + 类型
 CHANNELS = {
-    "101":  {"name": "门口左",   "type": "door"},
-    "701":  {"name": "门口右",   "type": "door"},
-    "301":  {"name": "后门左",   "type": "door"},
-    "1601": {"name": "后门右",   "type": "door"},
-    "1001": {"name": "大厅",     "type": "room"},
-    "1201": {"name": "乐理",     "type": "room"},
-    "1301": {"name": "小琴",     "type": "room"},
-    "1401": {"name": "主琴",     "type": "room"},
-    "1501": {"name": "卫生间厅",  "type": "room"},
+    "101":  {"name": "乐理",   "type": "room"},
+    "701":  {"name": "主琴",   "type": "room"},
+    "301":  {"name": "小琴",   "type": "room"},
+    "1601": {"name": "门口右", "type": "door"},
+    "1001": {"name": "大厅",   "type": "room"},
+    "1201": {"name": "后门左", "type": "door"},
+    "1301": {"name": "后门右", "type": "door"},
+    "1401": {"name": "卫生间厅", "type": "room"},
+    "1501": {"name": "门口左", "type": "door"},
 }
 
 # 拓扑：人从 X 进 → 下一步应该出现在 Y
