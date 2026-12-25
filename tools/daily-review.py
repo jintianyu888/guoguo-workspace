@@ -31,6 +31,7 @@ CHECKS = [
     ('intake',  '管家上报 digest',           'python3 tools/butler-intake.py digest --days 1', 90, r'DIGEST'),
     ('backup_scope', '备份范围审核（瘦身）',   'python3 tools/backup-scope-audit.py --brief', 60, r'⚠️'),
     ('ops_signals', 'ops 信号闭环',            'python3 tools/ops-status.py', 30, r'⚠️|🔴'),
+    ('owner_approvals', '待主公批准清单',        'python3 tools/owner-approvals.py --write', 60, r'## A\. 需您一句话批准（[1-9]'),
 ]
 
 
@@ -91,7 +92,7 @@ def main():
             extra = ''
         hit = bool(re.search(kw, out, re.M)) if kw else False
         bad = rc != 0 or (hit and not (key == 'intake'))
-        if key in ('intake', 'inbox', 'alerts'):
+        if key in ('intake', 'inbox', 'alerts', 'owner_approvals'):
             bad = False  # 仅展示信息，不算红
         rows.append({'key': key, 'title': title, 'rc': rc, 'bad': bad, 'hit': hit,
                      'summary': summarize(out), 'extra': extra, 'chars': len(out)})
