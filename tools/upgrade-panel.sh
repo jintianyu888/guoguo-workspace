@@ -147,6 +147,22 @@ json.dump(d, open(p, "w"), ensure_ascii=False, indent=2)
 print("removed heartbeat:", bool(hb))
 PY
   say "doctor --fix（迁移 state 库 schema，需网关已停；此时网关已在第 3 步停止）"
+  # 2026-12-25 修（12-25 08:00 升 12.20 失败根因）：停网关后清掉陈旧 plugin-lifecycle 租约
+  # 不清的话 doctor 会等旧网关的租约 TTL（~4min），到期交接时报 SQLITE_IOERR_SHORT_READ(522) 中止 → 迁移未完 → 新版本 cron=0 → 回滚
+  python3 - "$SNAP" >>"$LOG" 2>&1 <<'PY' || say "  租约清理 rc=$?（不阻断）"
+import sqlite3, json, os, sys
+db = '/home/j/.openclaw/state/openclaw.sqlite'
+c = sqlite3.connect(db, timeout=15)
+cond = "scope like '%plugin-lifecycle%' or lease_key like '%plugin-lifecycle%' or owner like 'plugins.lifecycle.lease:%'"
+rows = c.execute("select scope,lease_key,owner,expires_at from state_leases where " + cond).fetchall()
+if rows:
+    open(os.path.join(sys.argv[1], 'stale-leases.json'), 'w').write(json.dumps(rows, ensure_ascii=False))
+    c.execute("delete from state_leases where " + cond)
+    c.commit()
+    print("cleared stale plugin-lifecycle leases:", len(rows))
+else:
+    print("no stale plugin-lifecycle lease")
+PY
   timeout 900 openclaw doctor --fix >>"$LOG" 2>&1
   DRC=$?
   say "  doctor rc=$DRC"

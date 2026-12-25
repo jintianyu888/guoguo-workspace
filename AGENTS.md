@@ -206,7 +206,7 @@
 
 - 四大管家定时任务统一时间表已并入唯一真源 docs/调度总表-真源.md（旧 docs/四大管家时间表-20261104.md 仅存档）—— 时间对齐、13:00 果果统一汇总与验收；改 cron 前先改真源。
 
-<!-- COMMON:BEGIN ver=0dd84ddf -->
+<!-- COMMON:BEGIN ver=1c45613e -->
 # 管家通用守则（主公硬性·所有管家共用）
 
 > 单一可信源。改本文件 → 运行 tools/agent-common-sync.sh --apply 自动写入各管家 AGENTS.md 的只读标记块（含版本号）。
@@ -297,26 +297,6 @@
 - **一条一结**：出现一条告警就解决一条，不许攒着。
 - **分级处置**：紧急（服务不可用/数据风险/安防）→ 立刻处理；非紧急（容量趋势、性能告警、可延后修复）→ 登记 state/work/peak-queue.md，等半价窗（工作日 18:00 后 / 12:00 前）批量解决。
 - **告警必须带可执行结论**：谁、什么事、影响、下一步动作；禁止只报现象。
-
-## 告警分级（2026-12-19 主公令 · 硬性）
-- 所有告警按 1–5 级标注，用 **🚨 图标个数**表示：1 级 🚨／2 级 🚨🚨／3 级 🚨🚨🚨／4 级 🚨🚨🚨🚨／5 级 🚨🚨🚨🚨🚨（5 级最危险，立刻处理并先报主公）。
-- 判级/加图标工具：`python3 tools/alert-level.py --auto "<文本>"`｜`--prefix <N>`；`tools/notify.sh` 对告警/重要消息自动判级加前缀，可 `NOTIFY_LV=5` 显式指定。
-- 处置口径：L5/L4 立刻处理（L4 当天闭环）；L3 当天；L2 半价窗；L1 观察。细则 docs/告警分级-20261219.md（R83 机核）。
-- 告警仍只走果果警告（🚨 消息自动 alert→webhook），维护管家只收通告报告，不收警报。
-
-## 完工必报（2026-12-19 主公令 · 硬性）
-- **每件任务收口必须报主公，不许静默 done**：统一走 `python3 tools/tasks-db.py done <no> --did "完成步骤" --next "下一步"`；它自动调 `completion-notify.sh` → `notify.sh --to-owner` 发主公 DM（含完成步骤 + 验收证据）。
-- 完工条固定四行：`✅ 完成｜<标题> #<no>` / `· 完成步骤：…` / `· 证据：<verify 命令 rc=0 输出摘要>` / `· 下一步：…` / `· 执行人：…`（R85 机核）。
-- 禁止 `--no-notify`/`--quiet` 或直接改库绕过播报；验收输出自动落 `state/verify/task-<no>.log`；完工记录 `state/log/completion.log`。
-- **主公交办任务必须标 `who=主公`**（`tasks-db.py add … who=主公` / `set <no> who=主公`）：完工条自动走 `--to-owner` 发主公 DM 请验收；未标的（定时/内部/维护类）走维护管家账号，不打扰主公。
-- 别的管家的任务也要汇报：跨管家 task 信在收件人 done 后，由协调器/我汇总报主公；不许把活干完不吭声。
-
-## 跨管家协调机制（2026-12-19 主公批准 · 硬性）
-- **发任务必须带类型**：`bash tools/agent-msg.sh send <管家> "<正文>" --type=task`（要对方做事）；回信 `--type=reply`；普通通知 `--type=fyi`（默认）。只有 `TYPE:task` 会被协调器接单建账，别靠正文里写「请/帮忙」赌别人看懂。
-- **ack ≠ 完成**：ack 只表示「已读、停止催办」；任务关闭必须在 tasks.db 标 done 并回执。
-- **协调器**：`tools/coord-tick.py` 每 5 分钟（oc-coord-tick.timer，零 token）扫全部管家 inbox——TYPE:task 未 ack 自动进 `state/coord/coord.db` + tasks.db 建条（owner=收件人）；HIGH 15 分钟 / 普通 2 小时未 ack 催办；4 倍阈值升级 L3 告警；台账 `state/coord/`（R84 机核）。
-- **禁止只在自己对话里说「已发给某管家」**：跨管家请求一律走 agent-msg，发完拿 `agent-msg.sh status <对方> <文件名>` 的 acked 才算回执。
-- **共享记忆库**：`python3 tools/brain.py search "<关键词>"`（所有管家可查已审条目）；写：`brain.py add <scope> <标题> <正文...> --by <自己>`（非 main 默认进 __pending 等 main 审）。scope: profile/preference/lesson/ops/domain。只放跨管家有用结论，禁放凭据与原文流水。
 
 ## 管家之间的固定联络渠道（2026-10-31 主公令）
 - **统一入口**：`bash /home/j/.openclaw/workspace/tools/agent-msg.sh`（不依赖网关会话，会话卡死也能用）
@@ -422,6 +402,14 @@ P3 优化/整理 → 半价窗或空闲做。
 - 上报格式：`bash tools/agent-msg.sh send calendar "日期|事项|时间|地点|提前量|来源"`；紧急事项先飞书口头提醒，当天补登记。
 - 系统与运维定时任务不在此列，仍按 `docs/调度总表-真源.md` 执行。
 - 日程管家默认提前 7/3/1 天 + 当天提前 1 小时提醒；每日 07:35 早报统一带出「今日日程」段。
+
+## 十一、每日上报统一入口（2026-12-25 主公令 · 硬性）
+- 每个管家每天（或有事即报）把当天的**好事/坏事/可优化**各用一句话报进统一入口：
+  `python3 /home/j/.openclaw/workspace/tools/butler-intake.py report --agent <你的id> --kind good|bad|opt --text "..." --evidence "文件/命令"`
+  - `good` 好经验（值得存 brain/技能/facts）｜`bad` 坏问题（要修/要建任务）｜`opt` 优化候选（值得评估/落地）。
+- 果果每日 12:30/18:30 审查统一跑 `butler-intake.py digest`，把三类逐条处置：好→入库保存、坏→当场修或建任务、优化→评估落地。
+- 不报的管家会在 digest「完全无记录的管家」里点名。
+- 机器口径：state/reports/butler-intake.jsonl（上报）+ state/reports/butler-intake-YYYYMMDD.md（每日汇总）。
 COMMON:END -->
 - **周末清账铁律（2026-11-07 主公令）**：除「等主公动手」与「周期性/计分」两类，所有任务必须周日 23:00 前做完并机器核验；工具 tools/weekend-clear.py，细则 docs/任务账本统一规则-20261107.md
 - **任务账本统一规则（2026-11-07 主公令）**：唯一真源 state/tasks/tasks.db；旧 ledger.db / pending-tasks.md / peak-queue.md 已冻结只读；汇报只有三口径（完成即报、三段简报、异常才响），细则见 docs/任务账本统一规则-20261107.md
