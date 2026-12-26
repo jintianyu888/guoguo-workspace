@@ -112,6 +112,13 @@ def main():
                 L.append('   · ' + r['summary'][:400])
     L.append('')
     L.append('明细 JSON: ' + jsonp.replace(W + '/', ''))
+    if not only:
+        rc_s, out_s = run_cmd('python3 tools/daily-score.py run', 60)
+        if out_s.strip():
+            L.append('')
+            L.append('## 每日评分')
+            L.append(out_s.strip())
+            print(out_s.strip())
     md = os.path.join(OUTDIR, 'daily-review-%s.md' % stamp.strftime('%Y%m%d'))
     open(md, 'w', encoding='utf-8').write('\n'.join(L) + '\n')
     print('WROTE', md, 'bad=%d/%d' % (len(bads), len(rows)))
