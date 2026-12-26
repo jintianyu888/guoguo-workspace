@@ -143,7 +143,7 @@ MANIFEST = [
     {"name": "每周杀毒扫描",      "cad": 170, "tol": 1.3, "base": 240, "deps": ["cmd:clamscan"], "fp": r"Scanned files: [0-9]+|无感染|发现 [0-9]+ 个"},  # 2026-10-26 C2：实测 80-115s（已排除 venv/models 大目录），旧基线 1200s 造成假绿误报
     {"name": "NVR人脸扫描",       "cad": 26, "tol": 1.4, "base": 600, "detach": True, "deps": ["file:~/.config/hik-nvr.env"], "fp": r"已分离启动|\bok\b|完成|✅"},
     {"name": "体检采集",          "cad": 26, "tol": 1.3, "base": 15, "deps": [], "fp": r"."},
-    {"name": "体检日报",          "cad": 26, "tol": 1.3, "base": 15, "deps": [], "fp": r"."},
+    # 2026-12-26 日审A：体检日报(每日) 已并入日审A（主公 12-25 令），cron 停用 → 从清单摘除，避免每天误报 P0「被禁用」
     {"name": "T1重点备份",        "cad": 14, "tol": 1.5, "base": 60, "deps": [], "fp": r"."},
     {"name": "模型经济中枢",      "cad": 26, "tol": 1.3, "base": 400, "deps": [], "fp": r"."},
     # 2026-11-08 改：原清单项「工作区镜像到群晖」没有对应 cron（工作区已随每日全量归档整体推群晖），
@@ -186,11 +186,15 @@ def check_A(jobs, in_pause):
         dur_s = (st.get("lastDurationMs") or 0) / 1000
         summ0 = st.get("lastDiagnosticSummary") or ""
         h = hist.setdefault(name, {"durs": [], "anom": 0})
+        # 2026-12-26 日审A 修：同一 lastRunAtMs 被督导重复采到会把同一次运行重复计成「连续≥2次」假 P0（模型经济中枢 12:25）
+        same_run = bool(last_ms) and (h.get("lastRunAtMs") == last_ms)   # 0/None 不视为同一次，防漏计
         # 2026-10-26：detach=True 的任务（cron-detached.sh 分离启动）秒回是设计如此，不判耗时假绿
         # 2026-11-08 修：跑得快本身不算假绿——只要产出非空且与上次不同。只有「快 + 无产出/产出没变」才可疑。
         fast = bool(m["base"]) and dur_s and status == "ok" and not m.get("detach") and dur_s < m["base"] * 0.25
-        fast_suspect = fast and (len(summ0.strip()) < 20 or summ0 == h.get("lastSumm"))
-        if fast_suspect:
+        fast_suspect = (not same_run) and fast and (len(summ0.strip()) < 20 or summ0 == h.get("lastSumm"))
+        if same_run:
+            pass  # 同一次运行已评估过，不重复计数
+        elif fast_suspect:
             if h.get("anom", 0) >= 1:
                 P0.append(f"[A-疑似假绿] 「{name}」连续≥2次耗时异常（本次 {dur_s:.0f}s ≪ 基线 {m['base']}s 且无新产出）")
             else:
@@ -199,7 +203,8 @@ def check_A(jobs, in_pause):
         else:
             h["anom"] = 0
         h["lastSumm"] = summ0
-        if h["durs"] or dur_s:
+        h["lastRunAtMs"] = last_ms
+        if not same_run and (h["durs"] or dur_s):
             h["durs"] = ([dur_s] + h.get("durs", []))[:5] if dur_s else h["durs"]
         summ = st.get("lastDiagnosticSummary") or ""
         if m["fp"] != r"." and summ and not re.search(m["fp"], summ):
