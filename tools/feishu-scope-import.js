@@ -67,9 +67,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // 1) 批量导入
   await p.goto("https://open.feishu.cn/app/" + app + "/auth", { waitUntil: "domcontentloaded", timeout: 60000 });
   await sleep(4500);
-  await p.getByRole("button", { name: /Batch Actions/i }).first().click({ force: true });
-  await sleep(1300);
-  await p.getByText("Batch import/export scopes", { exact: true }).first().click();
+  // 2026-12-26 新控制台 UI：按钮直接叫 Batch import/export scopes；旧版是 Batch Actions 下拉里再点一项
+  const bImport = p.getByRole("button", { name: /Batch import\/export scopes/i });
+  if (await bImport.count()) {
+    await bImport.first().click({ force: true });
+  } else {
+    await p.getByRole("button", { name: /Batch Actions/i }).first().click({ force: true });
+    await sleep(1300);
+    await p.getByText("Batch import/export scopes", { exact: true }).first().click();
+  }
   await sleep(2500);
 
   if (doExport) {

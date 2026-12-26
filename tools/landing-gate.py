@@ -45,10 +45,13 @@ def load_receipts():
     os.makedirs(REV, exist_ok=True)
     rec = []
     for fn in sorted(os.listdir(REV)):
-        if fn.endswith(".json"):
+        # 2026-12-26 修：baseline.json 是扫描基线不是回执（无 id/files 结构），误入会让 check 崩 KeyError
+        if fn.endswith(".json") and fn != "baseline.json":
             try:
                 with open(os.path.join(REV, fn)) as fh:
-                    rec.append(json.load(fh))
+                    d = json.load(fh)
+                if isinstance(d, dict) and d.get("id") and isinstance(d.get("files"), dict):
+                    rec.append(d)
             except Exception:
                 pass
     return rec

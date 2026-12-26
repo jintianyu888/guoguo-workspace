@@ -22,7 +22,7 @@ flock -n 8 || { echo "$(date '+%F %T') SKIP 已有实例在跑" >> "$LOG"; exit 
   # 只靠 rc 会把「缓存命中/无清单」当成功（假绿）
   for d in /mnt/x/openclaw-backups /mnt/d/openclaw-backups /mnt/e/openclaw-backups /mnt/h/openclaw-backups; do
     [ -d "$d" ] || continue
-    nf=$(ls -t "$d"/*.tar.gz 2>/dev/null | head -1)
+    nf=$(ls -1 "$d"/*.tar.gz 2>/dev/null | sort | tail -1)  # 2026-12-26 同 backup-hash.sh：按名字取最新，免受 mtime 重置干扰
     [ -n "$nf" ] || { echo "  [FAIL] $d 下没有归档"; fail=1; continue; }
     _h=$( [ -f "$nf.sha256" ] && head -1 "$nf.sha256" | awk '{print $1}' )
     if [ -f "$nf.sha256" ] && [ -f "$nf.sha256.meta" ] && printf '%s' "$_h" | grep -Eq '^[0-9a-f]{64}$'; then

@@ -124,7 +124,9 @@ case "$mode" in
     acquire_lock
     for d in "$@"; do
       [ -d "$d" ] || continue
-      f=$(ls -t "$d"/*.tar.gz 2>/dev/null | head -1)
+      # 2026-12-26 修：按文件名(带时间戳)取最新，不用 mtime——策略引擎 REPAIR 回捞旧档会刷新 mtime，
+      # 06:00 周哈希因此误挑 12-09 的 150G 老档、耗时超时失败
+      f=$(ls -1 "$d"/*.tar.gz 2>/dev/null | sort | tail -1)
       [ -n "$f" ] && hash_one "$f"
     done ;;
   write)
