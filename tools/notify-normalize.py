@@ -134,9 +134,9 @@ _ZWSP = '\u200b'
 _TIME_RX = re.compile(r'(?<![\d:/.])((?:[01]?\d|2[0-3])):([0-5]\d)(?::([0-5]\d))?(?!\d)')
 
 def defuse_times(s):
-    # 2026-12-25 四修：U+200B 不管用（飞书仍把 18:40 识别成实体、深色变黑），改用全角冒号打断识别
+    # 2026-12-26 六修：全角冒号、08点20 都被飞书当成时间实体（深色模式 08 发黑）；改中点 08·20
     def _rep(m):
-        return m.group(0).replace(':', '：')
+        return m.group(0).replace(':', '·')
     return _TIME_RX.sub(_rep, s)
 
 if __name__ == '__main__':
