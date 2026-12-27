@@ -28,7 +28,7 @@ FROM=$(openclaw --version 2>/dev/null | awk '{print $2}')
 [ -z "$TGT" ] && TGT=$(timeout 60 npm view openclaw version 2>/dev/null | tail -1)
 say(){ echo "[$(date "+%F %T")] $*" | tee -a "$LOG"; }
 # 2026-11-30：通知失败不再吞；成功通告类走 lenient（通知失败不改升级结论，但必须留痕）
-nt(){ local rc=0; NOTIFY_LENIENT=1 notify_strict say "$1" 60 || rc=$?; if [ "$rc" != 0 ]; then NTFAIL=$((NTFAIL+1)); say "  ⚠ 飞书通知失败 rc=$rc（state/work/notify-callsite-fail.jsonl）"; fi; }
+nt(){ local rc=0; NOTIFY_IMPORTANT=1 NOTIFY_LENIENT=1 notify_strict say "$1" 60 || rc=$?; if [ "$rc" != 0 ]; then NTFAIL=$((NTFAIL+1)); say "  ⚠ 飞书通知失败 rc=$rc（state/work/notify-callsite-fail.jsonl）"; fi; }
 fail(){ say "✗ $*"; nt "❌ 升级中止：$*"; exit 1; }
 
 want_watchdog=0
@@ -163,7 +163,9 @@ if rows:
 else:
     print("no stale plugin-lifecycle lease")
 PY
-  timeout 900 openclaw doctor --fix >>"$LOG" 2>&1
+  # 2026-12-27：12.21 的 legacy state migration 在 19G state 上 >15min，900s 被 SIGTERM 打断 -> 放宽到 1200s
+  # （外层 restart-window.sh timeout 2400s / unit TimeoutStartSec 2700s，1200s 留足余量）
+  timeout 1200 openclaw doctor --fix >>"$LOG" 2>&1
   DRC=$?
   say "  doctor rc=$DRC"
   # 2026-11-26 事故 S0051：迁移后立刻验库，坏了直接回滚（回滚会还原四库快照）
@@ -190,11 +192,25 @@ if [ "${ROLLBACK:-0}" = "0" ]; then
   [ "$H" != "200" ] && { ROLLBACK=1; ROLLBACK_REASON="升级后 health=$H"; }
   # 2026-11-21 新增：清单加载校验（11.6 曾出现配置校验失败导致 agents/cron 全为 0 的"空壳"）
   if [ "${ROLLBACK:-0}" = "0" ]; then
-    ACNT=$(timeout 120 openclaw agents list --json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d if isinstance(d,list) else d.get('agents',[])))" 2>/dev/null || echo 0)
-    CCNT=$(timeout 120 openclaw cron list --json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get('jobs',[]);print(len(j))" 2>/dev/null || echo 0)
+    # 2026-12-27 修（12-25、12-27 两次升级因 cron 清单=0 误回滚）：
+    # 刚起网关时 cron.list 首次可达 30s+，CLI 单发会空返回 -> 当成 0 -> 误判回滚。
+    # 改为最多 3 次重试（每次等 15s），并用退出码区分「真 0」与「CLI 失败」。
+    ACNT=""; CCNT=""
+    for i in 1 2 3; do
+      AOUT=$(timeout 120 openclaw agents list --json 2>/dev/null); ARC=$?
+      COUT=$(timeout 120 openclaw cron list --json 2>/dev/null); CRC=$?
+      ACNT=$(printf '%s' "$AOUT" | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d if isinstance(d,list) else d.get('agents',[])))" 2>/dev/null)
+      CCNT=$(printf '%s' "$COUT" | python3 -c "import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get('jobs',[]);print(len(j))" 2>/dev/null)
+      [ "$ARC" = "0" ] && [ "$CRC" = "0" ] && [ -n "$ACNT" ] && [ -n "$CCNT" ] && break
+      say "  清单读取失败/空（第 $i 次）：agents_rc=$ARC cron_rc=$CRC agents='$ACNT' cron='$CCNT'，15s 后重试"
+      sleep 15
+    done
+    ACNT=${ACNT:-0}; CCNT=${CCNT:-0}
+    case "$ACNT" in ''|*[!0-9]*) ACNT=0;; esac
+    case "$CCNT" in ''|*[!0-9]*) CCNT=0;; esac
     say "  清单：agents=$ACNT cron=$CCNT"
-    [ "${ACNT:-0}" -ge 30 ] || { ROLLBACK=1; ROLLBACK_REASON="agents 清单少（$ACNT < 30）"; }
-    [ "${CCNT:-0}" -ge 90 ] || { ROLLBACK=1; ROLLBACK_REASON="cron 清单少（$CCNT < 90）"; }
+    [ "$ACNT" -ge 30 ] || { ROLLBACK=1; ROLLBACK_REASON="agents 清单少（$ACNT < 30）"; }
+    [ "$CCNT" -ge 90 ] || { ROLLBACK=1; ROLLBACK_REASON="cron 清单少（$CCNT < 90）"; }
   fi
 fi
 
