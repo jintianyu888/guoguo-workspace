@@ -17,7 +17,7 @@ OUTDIR = os.path.join(W, 'state/reports')
 # (key, 标题, 命令, 超时秒, 关键字：命中即需处置)
 CHECKS = [
     ('gate',    '开工闸门 daily-gate',      'python3 tools/daily-gate.py --write', 180, r'❌'),
-    ('rules',   '规矩稽核 rules-check',      'python3 tools/rules-check.py', 120, r'FAIL|违规'),
+    ('rules',   '规矩稽核 rules-check',      'python3 tools/rules-check.py', 120, r'❌|违规 [1-9]|违反 [1-9]'),
     ('rootfix', '反复故障根除 rootfix',      'python3 tools/rootfix-check.py', 60, r'FAIL|缺失|红'),
     ('stuck',   '卡住检测 stuck-watch',      'python3 tools/stuck-watch.py', 90, r'🔴'),
     ('jobs',    '定时任务失败 job-ledger',   'python3 tools/job-ledger.py report 24', 90, r'失败 [1-9]|真失败 [1-9]|timeout [1-9]'),
