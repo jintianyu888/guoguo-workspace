@@ -68,6 +68,10 @@ def cron_set(action, jid):
 def is_protected(job):
     name = job.get('name') or ''
     argv = ' '.join(job.get('payload', {}).get('argv') or [])
+    # 2026-12-27: 日审类任务有时会在运行中触发备份重跑；静默窗暂停它们会把当前任务自己打断。
+    # 用前缀精确保护，避免把「代码审查」等无关任务一并放行。
+    if name.startswith('日审'):
+        return True
     if PROTECT.search(name):
         return True
     return any(kw in argv for kw in SELF_ARGV)
