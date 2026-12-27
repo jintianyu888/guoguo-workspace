@@ -106,18 +106,18 @@ A 机（Windows+WSL2，7900X / 64G（WSL 分 48G）/ RTX 3070 8G）跑网关与 
 - **语义记忆检索已启用（2026-11-07）**：memory.search=ollama/nomic-embed-text（768 维）。注意 127.0.0.1:11434 是 ollama-proxy 转发到 **B 机 192.168.1.107**，向量实际在 B 机算（面板显示 B 机是对的）；A 机 11435 另装了同名模型作冷备，但索引是用 B 的权重建的，切 A 必须整库重嵌（需离线窗口）。索引 docs/ + state/tasks/ + 记忆文件；用法 `openclaw memory search "按意思描述" --agent main`。向量索引是派生物，丢了重建即可，不是备份。
 
 <!-- BUTLER-DIGEST:BEGIN -->
-### 跨管家周摘要 2026-W51（自动生成，只读指针）
-- :00–08:20（20 分钟）：查「cron 错误任务采集失败」根因，附原始报错发果果（tools/agent-msg.sh send main），不自行改采集脚本。（state/self-review-2026-12-17.md:55）
-- :00 起，20 分钟：写 state/work/failures/cron-collect-20261215.md（现象／连续 4 天／根因未知／止血＝自审该段固定标「不可信」／根治＝修采集脚本／危险度 P1），全文报（state/self-review-2026-12-15.md:60）
-- ✅ R34 失败必复盘：近 48h 定时任务失败必须有根因/修法/状态记录，不接受偶发说法（state/audit-inputs.md:93）
-- R28 技能闸门：回执目录 state/skills/lookups/ 在我工作区缺失，我一次都没跑过 skill-gate.sh 并落回执。果果稽核连着几天判 R28 红，根因大概率就在这个目录上，而我今天才第一次核实（state/self-review-2026-12-14.md:52）
-- :35 起，25 分钟：写 state/work/failures/cron-collect-20261217.md（现象／连续 6 天／根因未知／止血＝自审该段标采集不可用／根治＝修采集脚本／危险度 P1），并用 ag（state/self-review-2026-12-17.md:57）
-- :35 起，25 分钟：写 state/work/failures/cron-collect-20261218.md（现象／连续 7 天／根因未知／止血＝事实包该段标注「采集失败·不可用」／根治＝修采集脚本／危险度 P1（state/self-review-2026-12-18.md:57）
-- :00 起，20 分钟：写 state/work/failures/cron-collect-20261216.md（现象／连续 5 天／根因未知／止血＝自审该段标采集不可用／根治＝修采集脚本／危险度 P1），全文 ag（state/self-review-2026-12-16.md:58）
-- ) 互审意见由昨日 5 条换成今日 4 条，均落在 state/butler/review/2026-12-19/backup.md（口径/遗漏、P0 反复故障、明日可执行性、数字来源与截断）。（state/self-review-2026-12-19.md:88）
-- :50–09:20（30 分钟）：不出 shell 也能做的两件先落盘：①面板外网验证口径（401/200 双验步骤+对照表）②果核 3.3.1 四项复核清单（每条给出 read 可查路径），等 shell 到即执行。（state/self-review-2026-12-16.md:53）
-- 盘位：/dev/sdd 1007G，用 825G，剩 132G，87%；同日维护事实包口径 / 87%、D 59%（368G/632G）、E 53%、H 65%；WSL 盘位体检：通过 33、警告 9、失败 0、提示 8（state/self-review-2026-12-20.md:22）
-全文：state/briefs/butler-weekly-2026-W51.md
+### 跨管家周摘要 2026-W52（自动生成，只读指针）
+- :30–06:50（20 分钟，P0）：定位「cron 错误任务=采集失败」的根因，拿到脚本名、路径和退出码，并把结果写入 state/work/。（state/self-review-2026-12-25.md:40）
+- 风险：qwen4:35b 从 18.2 掉到 14.6 tok/s，37G 模型只有 6.1G 显存常驻，若按速度直接提准入会误判。对策：台账只写实测，先标「观察」，不进兜底链。（state/self-review-2026-12-24.md:43）
+- 最近一次 work 意见 review/2026-12-24/model.md 的 4 条（「连续 7 天」口径错、根因只到一半 $W、卡点今天报、清表与 bench 要前后数）已于 12-25 05:35 定稿逐条采纳（state/self-review-2026-12-26.md:28）
+- ✅ R34 失败必复盘：近 48h 定时任务失败必须有根因/修法/状态记录，不接受偶发说法（state/audit-inputs.md:98）
+- 空包根因仍未定位：没拿到采集脚本命令与 exit code，12-22 与 12-23 的生成链路（mtime/字节数/日志）未比对。（state/self-review-2026-12-24.md:42）
+- 今日真实缺档：12-23 没有归档，report [1][2] 无 12-23 行。连续 3 天出现相同失败签名（53、54、55），根因未定位，也未上报果果（本轮 cron 禁止 exec，agent-msg.sh 未（state/self-review-2026-12-23.md:18）
+- :39 主公批准 WSL memory 24→40GB、swap 8→16GB；19:45 wsl --shutdown；free 40108MB/16384MB，health 200，网关 PID 2708（state（state/self-review-2026-12-23-final.md:29）
+- 今日真实缺档：12-23 09:00 账本 0 份；连续 3 天同一失败签名（53/54/55，rc=1）。根因假设：drvfs/9p 大文件复制在内存压力下报 Cannot allocate memory（12-23 （state/self-review-2026-12-23-final.md:14）
+- 第三节「今日 60 条，失败 1」里没有写失败的是哪一条、原始报错、根因和修法，违反 R34（失败必须复盘）。（state/self-review-2026-12-26.md:65）
+- 今日全量「账本 OK 但任务 fail」未定性：231.0G 四副本已生成，run 53 仍 rc=1 且连错 2 次，根因未查、未报果果。（state/self-review-2026-12-21.md:30）
+全文：state/briefs/butler-weekly-2026-W52.md
 <!-- BUTLER-DIGEST:END -->
 - 主公手册（2026-11-10 立）：docs/主公手册-20261110.md，调用 `bash tools/manual.sh [list|节号|关键词]`；工作模式=完成即顺延（plan-reflow 1 分钟间隔）
 - 体积体检（2026-11-10 立，主公令）：每次体检必带体积/文件扫描。tools/space-audit.py（零 token/只读/1.5s，落 state/disk/latest.json + history.jsonl），已挂 20:30 简报「▍体积」与每日 03:47 四盘清理尾部；判定线 P0 盘≥90%、P1 盘≥85%/回收站≥100G/残包≥10G/膨胀≥125%。规则 docs/体积体检与空间清理-20261110.md
