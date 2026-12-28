@@ -57,10 +57,16 @@ def cron_set(action,jid):
     r=subprocess.run(["openclaw","cron",action,jid],capture_output=True,text=True,timeout=60,stdin=subprocess.DEVNULL)
     return r.returncode==0
 
+def is_protected(job):
+    # 2026-12-28: 日审A/B 恰在 12:00/18:00 边界；高峰限流暂停它会导致恢复晚于触发点，整轮消失。
+    name = job.get("name") or ""
+    return name.startswith("日审")
+
 def token_jobs(jobs):
     out=[]
     for j in jobs:
         if not j.get("enabled"): continue
+        if is_protected(j): continue
         pay=j.get("payload") or {}
         if pay.get("kind") not in ("agentTurn","heartbeat"): continue
         out.append(j)
