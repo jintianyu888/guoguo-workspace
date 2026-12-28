@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-29 02:56:53",
+ "generated_at": "2026-12-29 03:56:54",
  "domains": {
   "服务": {
    "level": "ok",
@@ -17,16 +17,16 @@ window.__GV={
    "headline": "逾期 4",
    "details": [
     "未完成 4（等你 0）· 逾期 4",
-    "定时任务 24h 333 跑 5 败 = 98.5%"
+    "定时任务 24h 332 跑 2 败 = 99.4%"
    ],
    "source": "tasks.db+cron_run_receipts",
    "name": "任务"
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥204.84",
+   "headline": "deepseek ¥204.76",
    "details": [
-    "deepseek 可用 204.84",
+    "deepseek 可用 204.76",
     "快照 0.2 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
@@ -36,13 +36,13 @@ window.__GV={
   },
   "存储": {
    "level": "ok",
-   "headline": "最紧 E 73%",
+   "headline": "最紧 E 72%",
    "details": [
-    "根盘 用 49%（余 512137596 KB）",
-    "D 用 46%（余 362720480 KB）",
-    "E 用 73%（余 1083486600 KB）",
-    "H 用 63%（余 1446494044 KB）",
-    "NAS 用 65%（余 1979567868 KB）",
+    "根盘 用 49%（余 516014304 KB）",
+    "D 用 46%（余 362749912 KB）",
+    "E 用 72%（余 1105837308 KB）",
+    "H 用 67%（余 1307002404 KB）",
+    "NAS 用 66%（余 1925803744 KB）",
     "最新归档 2026-12-28T13-30-09.899+08（0.6 天前）"
    ],
    "source": "df+归档 mtime",
@@ -53,9 +53,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 0.1 小时前",
+    "NVR 日扫 日志 0.0 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 7.6 小时前",
+    "新闻 日志 8.6 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
