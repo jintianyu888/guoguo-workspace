@@ -2,8 +2,15 @@
 # 定时任务排期体检：同刻冲突 / 静默窗口 / 高峰时段
 set -eo pipefail
 TMP=$(mktemp)
-openclaw automations list --all --json > "$TMP" 2>/dev/null
-python3 - "$TMP" <<'PY'
+ERR=$(mktemp)
+if ! openclaw automations list --all --json > "$TMP" 2>"$ERR"; then
+  rc=$?
+  echo "⚠️ automation-audit: 取任务清单失败(rc=$rc)：$(head -3 "$ERR" | tr '\n' ' ')" >&2
+  [ -s "$TMP" ] || { echo "⚠️ automation-audit: 输出为空（可能权限/环境不允许调用 openclaw），未产出审计报告" >&2; rm -f "$TMP" "$ERR"; exit 3; }
+fi
+if [ ! -s "$TMP" ]; then echo "⚠️ automation-audit: 输出为空（可能权限/环境不允许调用 openclaw），未产出审计报告" >&2; rm -f "$TMP" "$ERR"; exit 3; fi
+rm -f "$ERR"
+python3 - "$TMP" <<'PY' 
 import json,sys,collections
 d=json.load(open(sys.argv[1]))
 jobs=[j for j in d.get('jobs',[]) if j.get('enabled',True)]

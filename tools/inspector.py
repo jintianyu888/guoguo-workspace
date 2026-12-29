@@ -137,7 +137,7 @@ MANIFEST = [
     {"name": "系统自检+稳定性(每日)", "cad": 26, "tol": 1.6, "base": 900, "deps": [], "fp": r"."},
     {"name": "备份镜像+校验",     "cad": 26, "tol": 1.3, "base": 120, "deps": [], "fp": r"."},
     {"name": "归档哈希+保留",     "cad": 26, "tol": 1.3, "base": 1900, "deps": [], "fp": r"."},
-    {"name": "备份哈希清单",      "cad": 26, "tol": 1.3, "base": 3000, "deps": [], "fp": r"."},
+    {"name": "备份哈希清单",      "cad": 26, "tol": 1.3, "base": 3000, "detach": True, "deps": [], "fp": r"."},  # 2026-12-29 日审A修：manifest-nightly 已改增量，实测 6-34s（12-25 起），旧 3000s 基线误报 P0 假绿；按 detach 设计豁免耗时判定，产出核对仍由脚本自身日志管
     {"name": "E-H互备",          "cad": 26, "tol": 1.3, "base": 140, "deps": [], "fp": r"."},
     {"name": "EH存储区快照",      "cad": 26, "tol": 1.3, "base": 120, "deps": [], "fp": r"."},
     {"name": "每周杀毒扫描",      "cad": 170, "tol": 1.3, "base": 240, "deps": ["cmd:clamscan"], "fp": r"Scanned files: [0-9]+|无感染|发现 [0-9]+ 个"},  # 2026-10-26 C2：实测 80-115s（已排除 venv/models 大目录），旧基线 1200s 造成假绿误报
