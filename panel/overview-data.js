@@ -1,5 +1,5 @@
 window.__GV={
- "generated_at": "2026-12-29 12:58:58",
+ "generated_at": "2026-12-29 13:59:34",
  "domains": {
   "服务": {
    "level": "ok",
@@ -13,20 +13,20 @@ window.__GV={
    "name": "服务"
   },
   "任务": {
-   "level": "ok",
-   "headline": "逾期 2",
+   "level": "warn",
+   "headline": "逾期 4",
    "details": [
-    "未完成 4（等你 0）· 逾期 2",
-    "定时任务 24h 334 跑 4 败 = 98.8%"
+    "未完成 4（等你 0）· 逾期 4",
+    "定时任务 24h 335 跑 5 败 = 98.5%"
    ],
    "source": "tasks.db+cron_run_receipts",
    "name": "任务"
   },
   "资金": {
    "level": "ok",
-   "headline": "deepseek ¥203.22",
+   "headline": "deepseek ¥202.16",
    "details": [
-    "deepseek 可用 203.22",
+    "deepseek 可用 202.16",
     "快照 0.2 小时前",
     "kimi: {\"currency\": \"CNY\", \"plan\": \"Plus 会员（K3.1 Pro）\"}",
     "zai: {\"norm\": {\"label\": \"GLM Coding（季卡）\", \"unit\": \"credits\", \"h5\": {\"used\": null, \"limit\": 2000, \"unit\": \"credits\", \"remaining\": null, \"pct\": null, \"reset_at\": \"2026-10-24T20:38:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\", \"reason\": \"5h 窗口重置时间已过期(2026-10-24T20:38:00+08:00)，页面数值属旧窗口残留\"}, \"week\": {\"used\": 6350, \"limit\": 10000, \"unit\": \"credits\", \"remaining\": 3650, \"pct\": 63.5, \"reset_at\": \"2026-10-29T20:46:00+08:00\", \"source\": \"https://open.bigmodel.cn/coding-plan/personal/overview\"}, \"plan_expire\": \"2027-01-15T00:00:00+08:00\", \"plan_expire_source\": \"页面实读\", \"plan_expire_reason\": null, \"captured_at\": {\"at\": \"2026-10-28T22:18:00+08:00\", \"kind\": \"snapshot\", \"note\": \"quotas 抓取时间\"}, \"status\": \"error\"}, \"h5_used\": 3}"
@@ -36,14 +36,14 @@ window.__GV={
   },
   "存储": {
    "level": "ok",
-   "headline": "最紧 NAS 78%",
+   "headline": "最紧 H 76%",
    "details": [
-    "根盘 用 49%（余 512278928 KB）",
-    "D 用 56%（余 297656244 KB）",
+    "根盘 用 49%（余 512185272 KB）",
+    "D 用 56%（余 297684100 KB）",
     "E 用 70%（余 1179281088 KB）",
     "H 用 76%（余 939968012 KB）",
-    "NAS 用 78%（余 1289703316 KB）",
-    "最新归档 2026-12-29T12-10-04.828+08（0.0 天前）"
+    "NAS 用 76%（余 1353565896 KB）",
+    "最新归档 2026-12-29T12-10-04.828+08（0.1 天前）"
    ],
    "source": "df+归档 mtime",
    "name": "存储"
@@ -53,9 +53,9 @@ window.__GV={
    "headline": "NVR 在线",
    "details": [
     "NVR HTTP=200",
-    "NVR 日扫 日志 5.0 小时前",
+    "NVR 日扫 日志 6.0 小时前",
     "人脸扫描 日志 未采集",
-    "新闻 日志 0.5 小时前",
+    "新闻 日志 1.5 小时前",
     "今日告警 0 条（其中标 P0 0）"
    ],
    "source": "NVR HTTP+日志 mtime+alerts.db",
@@ -74,7 +74,9 @@ window.__GV={
  },
  "summary": {
   "bad": [],
-  "warn": [],
-  "verdict": "ok"
+  "warn": [
+   "任务"
+  ],
+  "verdict": "warn"
  }
 };

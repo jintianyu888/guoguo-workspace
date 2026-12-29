@@ -3,8 +3,24 @@
 set -eo pipefail
 TMP=$(mktemp)
 ERR=$(mktemp)
-if ! openclaw automations list --all --json > "$TMP" 2>"$ERR"; then
-  rc=$?
+OCLI="${OPENCLAW_BIN:-}"
+if [ -z "$OCLI" ] || [ ! -x "$OCLI" ]; then
+  OCLI=$(command -v openclaw 2>/dev/null || true)
+fi
+if [ -z "$OCLI" ] || [ ! -x "$OCLI" ]; then
+  for _c in /home/j/.openclaw/tmp/agent-cli/openclaw /home/j/.npm-global/bin/openclaw; do
+    if [ -x "$_c" ]; then OCLI="$_c"; break; fi
+  done
+fi
+if [ -z "$OCLI" ]; then
+  echo "⚠️ automation-audit: 找不到 openclaw 命令（请设 OPENCLAW_BIN）" >&2
+  rm -f "$TMP" "$ERR"; exit 127
+fi
+set +e
+"$OCLI" automations list --all --json > "$TMP" 2>"$ERR"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
   echo "⚠️ automation-audit: 取任务清单失败(rc=$rc)：$(head -3 "$ERR" | tr '\n' ' ')" >&2
   [ -s "$TMP" ] || { echo "⚠️ automation-audit: 输出为空（可能权限/环境不允许调用 openclaw），未产出审计报告" >&2; rm -f "$TMP" "$ERR"; exit 3; }
 fi
