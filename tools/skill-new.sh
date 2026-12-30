@@ -47,7 +47,6 @@ case "$cmd" in
 ---
 name: $name
 description: $desc
-id: $(python3 /home/j/.openclaw/workspace/tools/skill-id.py next 2>/dev/null)
 version: 1.0.0
 updated: $(date +%Y-%m-%d)
 tags: []

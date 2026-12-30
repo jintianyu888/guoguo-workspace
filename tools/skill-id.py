@@ -52,6 +52,21 @@ def ensure_field(path, key, value):
     open(path, 'w', encoding='utf-8').write(s)
     return True
 
+def set_field(path, key, value):
+    """写字段：已有就替换，没有就插入（撞号重发时必须覆盖旧 id）。"""
+    s = open(path, encoding='utf-8').read()
+    if re.search(r'^' + key + r':', s, re.M):
+        s2 = re.sub(r'^' + key + r':.*$', key + ': ' + value, s, count=1, flags=re.M)
+        if s2 != s:
+            open(path, 'w', encoding='utf-8').write(s2)
+            return True
+        return False
+    return ensure_field(path, key, value)
+
+def id_num(sid):
+    m = re.match(r'^S(\d+)$', str(sid or ''))
+    return int(m.group(1)) if m else None
+
 
 def tidy():
     order = ['name', 'description', 'id', 'version', 'updated', 'tags', 'platforms', 'related_skills']
@@ -81,22 +96,26 @@ def assign():
     d = load()
     by_name = {i['name']: i for i in d['items']}
     used = {i['id'] for i in d['items']}
-    nxt = max([int(i['id'][1:]) for i in d['items']], default=0) + 1
+    nxt = max([n for n in (id_num(i.get('id')) for i in d['items']) if n is not None], default=0) + 1
     todo = [(n, p) for n, p in skills() if n not in by_name]
     todo.sort(key=lambda x: os.path.getmtime(x[1]))
     added = 0
     for n, p in todo:
         s = open(p, encoding='utf-8').read()
         sid = field(s, 'id')
-        if not sid or sid in used:
+        if not sid or sid in used or id_num(sid) is None:
+            while ('S%03d' % nxt) in used:
+                nxt += 1
             sid = 'S%03d' % nxt
             nxt += 1
-            ensure_field(p, 'id', sid)
+            set_field(p, 'id', sid)
+        else:
+            nxt = max(nxt, id_num(sid) + 1)
         used.add(sid)
         d['items'].append({'id': sid, 'name': n, 'version': field(s, 'version') or '1.0.0',
                            'updated': field(s, 'updated'), 'desc': field(s, 'description')[:80]})
         added += 1
-    d['next'] = nxt
+    d['next'] = max([n for n in (id_num(i.get('id')) for i in d['items']) if n is not None], default=0) + 1
     save(d)
     print('ASSIGNED %d, total %d, next S%03d' % (added, len(d['items']), nxt))
 
@@ -144,6 +163,14 @@ def check():
     bad = []
     if len(ids) != len(set(ids)):
         bad.append('编号重复')
+    nums = [n for n in (id_num(i.get('id')) for i in d['items']) if n is not None]
+    invalid = [i.get('name', '?') for i in d['items'] if id_num(i.get('id')) is None]
+    if invalid:
+        bad.append('编号格式异常 %d: %s' % (len(invalid), ','.join(invalid[:5])))
+    maxn = max(nums, default=0)
+    nxt = d.get('next')
+    if not isinstance(nxt, int) or nxt <= maxn:
+        bad.append('next=%r 未大于最大编号 S%03d' % (nxt, maxn))
     miss = names - set(reg)
     if miss:
         bad.append('未入台账 %d: %s' % (len(miss), ','.join(sorted(miss)[:5])))
@@ -151,6 +178,8 @@ def check():
         s = open(p, encoding='utf-8').read()
         if not field(s, 'id'):
             bad.append('缺 id: ' + n)
+        elif reg.get(n) and field(s, 'id') != reg[n].get('id'):
+            bad.append('台账与文件编号不一致: %s (%s != %s)' % (n, reg[n].get('id'), field(s, 'id')))
         if not field(s, 'version'):
             bad.append('缺 version: ' + n)
     if bad:
