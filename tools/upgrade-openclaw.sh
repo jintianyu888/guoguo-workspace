@@ -42,7 +42,7 @@ migfail(){ timeout 20 python3 "$WS/tools/upgrade-dbcheck.py" migfail 2>/dev/null
 dbwrite(){ timeout 30 python3 "$WS/tools/upgrade-dbcheck.py" write >/dev/null 2>&1; }
 dbintegrity(){ timeout 180 bash "$WS/tools/db-integrity-gate.sh" >/tmp/dbgate.out 2>&1; }
 acount(){ timeout 90 openclaw agents list --json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print(len(d if isinstance(d,list) else d.get("agents",[])))' 2>/dev/null; }
-ccount(){ timeout 90 openclaw cron list --json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get("jobs",[]);print(len(j))' 2>/dev/null; }
+ccount(){ timeout 120 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get("jobs",[]);print(len(j))' 2>/dev/null; }
 waithealth(){ i=0; while [ $i -lt 100 ]; do health && return 0; sleep 3; i=$((i+1)); done; return 1; }
 
 rollback(){

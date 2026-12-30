@@ -38,7 +38,7 @@ fi
 say "② 执行升级"
 if bash "$WS/tools/upgrade-panel.sh" --target "$TARGET" >>"$LOG" 2>&1; then
   ver=$(openclaw --version 2>/dev/null | tail -1)
-  jobs=$(openclaw cron list --json 2>/dev/null | grep -c '"id"' || echo 0)
+  jobs=$(python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | grep -c '"id"' || echo 0)
   say "③ 完成：$ver，cron 条目 $jobs"
   notify "OpenClaw 已升级到 $TARGET｜版本 $ver｜cron 条目 $jobs｜日志 state/work/evening-upgrade.log"
 else

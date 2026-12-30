@@ -140,7 +140,7 @@ if [ "$GACT" != "active" ]; then st=FAIL; elif [ "$RSSG" -ge 8 ]; then st=WARN; 
 add C C1_gateway "$st" "alive=$GACT pid=${GPID:-?} rss=${RSSG}G port_ok=${PORT}" "rss>=8G WARN / not listening FAIL" "systemd+ss"
 # C2 任务：启用数 / 连续失败 / 超期
 OCB=$(command -v openclaw 2>/dev/null || echo /home/j/.npm-global/bin/openclaw)
-( cd "$WS" && timeout 90 "$OCB" cron list --json ) > $WS/state/tmp/stab_jobs.json 2>/dev/null
+( cd "$WS" && timeout 120 python3 "$WS/tools/cron-list-effective.py" ) > $WS/state/tmp/stab_jobs.json 2>/dev/null
 JST=SKIP; JVAL="no data"
 if [ -s $WS/state/tmp/stab_jobs.json ]; then
   read -r JST JVAL <<< "$(python3 "$WS/tools/stab_jobs.py" 2>/dev/null || echo "SKIP parse_fail")"

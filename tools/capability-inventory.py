@@ -71,7 +71,12 @@ def nodes_scan():
 
 
 def count_cron():
-    return len([l for l in sh(CLI + " cron list 2>/dev/null").splitlines() if l[:1].isalnum() and "-" in l[:40]])
+    raw = sh("python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null", 150)
+    try:
+        d = json.loads(raw)
+        return len(d.get("jobs", []))
+    except Exception:
+        return 0
 
 
 def count_timers():

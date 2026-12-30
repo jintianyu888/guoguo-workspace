@@ -34,7 +34,7 @@ else
 fi
 
 # 3 cron
-CJ=$("$OCBIN" cron list --json 2>/dev/null)
+CJ=$(timeout 120 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null)
 if [ -n "$CJ" ]; then
   read -r TOT ENB <<EOF
 $(printf '%s' "$CJ" | python3 -c 'import sys,json;d=json.load(sys.stdin);j=d.get("jobs",d);j=[x for x in j if isinstance(x,dict)];print(len(j), sum(1 for x in j if x.get("enabled")))' 2>/dev/null || echo "? ?")

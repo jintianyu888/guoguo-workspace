@@ -61,7 +61,7 @@ def sec_exec():
 
 
 def cron_fp():
-    raw = run(CLI + " cron list --json", 240)
+    raw = run("python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py", 240)
     try:
         data = json.loads(raw[raw.find("{"):] if "{" in raw else "[]")
         jobs = data.get("jobs", data if isinstance(data, list) else [])

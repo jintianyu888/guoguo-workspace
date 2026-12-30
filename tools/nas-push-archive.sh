@@ -14,6 +14,101 @@ LOG=/home/j/.openclaw/workspace/state/work/bk-run.log
 # say(): append to LOG and echo to stderr (same log text).
 say() { printf '%s\n' "$*" | tee -a "$LOG" >&2; }
 mkdir -p "$OUT" "$STAGE"
+# 2026-12-30 #1124：失败现场保留。.failed 隐藏目录不匹配 $STAGE/*.tar.gz，且 backup-retain 不处理 STAGE。
+FAILED_ROOT="$STAGE/.failed"
+FAILED_LOCK="/home/j/.openclaw/workspace/state/work/backup-failed-evidence.lock"
+failed_evidence_cleanup() {
+  local keep="${1:-2}" count=0 bn ts now
+  [ -n "${STAGE:-}" ] && [ -d "$STAGE" ] && [ -d "$FAILED_ROOT" ] || return 0
+  now=$(date +%s)
+  while IFS= read -r bn; do
+    case "$bn" in 20*-*-*-*) ;; *) continue ;; esac
+    ts="${bn#*-*-}"; ts="${ts%%-*}"
+    case "$ts" in ""|*[!0-9]*) continue ;; esac
+    if [ $((now - ts)) -gt $((7*86400)) ]; then
+      if [ -d "$FAILED_ROOT/$bn" ] && [ "$(dirname "$FAILED_ROOT/$bn")" = "$FAILED_ROOT" ]; then
+        rm -rf -- "$FAILED_ROOT/$bn"
+        echo "=== $(date '+%F %T') 清理超期失败证据 $bn ===" >> "$LOG"
+      fi
+    fi
+  done < <(find "$FAILED_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null)
+  while IFS= read -r bn; do
+    count=$((count + 1))
+    [ "$count" -le "$keep" ] && continue
+    case "$bn" in 20*-*-*-*) ;; *) continue ;; esac
+    if [ -d "$FAILED_ROOT/$bn" ] && [ "$(dirname "$FAILED_ROOT/$bn")" = "$FAILED_ROOT" ]; then
+      rm -rf -- "$FAILED_ROOT/$bn"
+      echo "=== $(date '+%F %T') 滚动清理失败证据 $bn ===" >> "$LOG"
+    fi
+  done < <(find "$FAILED_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | awk -F- 'NF>=4 {print $3" "$0}' | sort -nr | cut -d' ' -f2-)
+}
+keep_failed_try() (
+  set +e
+  umask 077
+  local try="$1" attempt="$2" rc="$3"
+  [ -n "${STAGE:-}" ] && [ -d "$STAGE" ] || { echo "KEEP_STATUS=SKIP_STAGE" >> "$LOG"; return 1; }
+  [ -d "$try" ] || return 1
+  local tar; tar=$(ls -1 "$try"/*.tar.gz 2>/dev/null | head -1)
+  [ -n "$tar" ] || { echo "KEEP_STATUS=SKIP_NO_TAR try=$try" >> "$LOG"; return 1; }
+  mkdir -p "$FAILED_ROOT" || return 1
+  chmod 700 "$FAILED_ROOT" 2>/dev/null || true
+  local dev_try dev_root
+  dev_try=$(stat -c %d "$try" 2>/dev/null || echo x)
+  dev_root=$(stat -c %d "$FAILED_ROOT" 2>/dev/null || echo y)
+  [ "$dev_try" = "$dev_root" ] || { echo "KEEP_STATUS=SKIP_DEV try=$dev_try root=$dev_root" >> "$LOG"; return 1; }
+  exec 9>"$FAILED_LOCK" || { echo "KEEP_STATUS=SKIP_LOCK_OPEN" >> "$LOG"; return 1; }
+  if ! flock -w 30 9; then echo "KEEP_STATUS=SKIP_LOCK pid=$$" >> "$LOG"; exec 9>&-; return 1; fi
+  failed_evidence_cleanup 1
+  local size avail need existing
+  size=$(stat -c %s "$tar" 2>/dev/null || echo 0)
+  existing=$(timeout 5 du -sb "$FAILED_ROOT" 2>/dev/null | awk '{print $1}')
+  avail=$(timeout 5 df -Pk "$STAGE" 2>/dev/null | awk 'NR==2{print $4*1024}')
+  need=$((size*2 + 50*1024*1024*1024))
+  if [ "${avail:-0}" -lt "$need" ]; then
+    echo "KEEP_STATUS=SKIP_SPACE avail=${avail:-0} need=$need existing=${existing:-0}" >> "$LOG"
+    exec 9>&-; return 1
+  fi
+  local ts epoch dest
+  ts=$(date +%Y%m%d-%H%M%S); epoch=$(date +%s)
+  dest="$FAILED_ROOT/${ts}-${epoch}-$$-${attempt}"
+  [ -e "$dest" ] && dest="${dest}-$RANDOM"
+  {
+    echo "keep_status=KEPT"
+    echo "time=$(date -Is)"
+    echo "attempt=$attempt"
+    echo "exit_code=$rc"
+    echo "openclaw_version=$(timeout 10 openclaw --version 2>/dev/null | head -1 || echo NA)"
+    echo "try=$try"
+    echo "tar=$(basename "$tar")"
+    echo "tar_size=$size"
+    echo "tar_mtime=$(stat -c '%y' "$tar" 2>/dev/null || echo NA)"
+    echo "stage_avail_bytes=${avail:-0}"
+    echo "existing_failed_bytes=${existing:-0}"
+    echo "hostname=$(hostname 2>/dev/null || echo NA)"
+    echo "kernel=$(uname -r 2>/dev/null || echo NA)"
+    echo "script_sha256=$(sha256sum "$0" 2>/dev/null | awk '{print $1}' || echo NA)"
+    echo "PATH=$PATH"
+    echo "HOME=$HOME"
+    echo "TZ=${TZ:-} LANG=${LANG:-}"
+    for f in /home/j/.openclaw/state/openclaw.sqlite /home/j/.openclaw/state/openclaw.sqlite-wal /home/j/.openclaw/state/openclaw.sqlite-shm; do
+      echo "stat $f: $(stat -c '%s %y' "$f" 2>/dev/null || echo NA)"
+    done
+    echo "try_files:"
+    find "$try" -maxdepth 1 -mindepth 1 -printf '  %f %s\n' 2>/dev/null
+    echo "lsof:"
+    if command -v lsof >/dev/null 2>&1; then timeout 5 lsof /home/j/.openclaw/state/openclaw.sqlite 2>/dev/null | head -20 || echo NA; else echo NA; fi
+  } > "${try}/meta.txt"
+  sync "${try}/meta.txt" 2>/dev/null || true
+  echo "=== $(date '+%F %T') 保留失败现场 $(basename "$dest") attempt=$attempt rc=$rc ===" >> "$LOG"
+  if ! mv -T -- "$try" "$dest"; then
+    echo "KEEP_STATUS=SKIP_RENAME $try -> $dest" >> "$LOG"
+    exec 9>&-; return 1
+  fi
+  sync "$dest" 2>/dev/null || true
+  failed_evidence_cleanup 2
+  exec 9>&-
+  return 0
+)
 # 2026-11-15 修（#1001）：退出兜底清理暂存——超时/被杀也会执行，前提是 X 盘已有同尺寸副本
 cleanup_stage() {
   [ -n "${F:-}" ] || return 0
@@ -43,21 +138,33 @@ if [ "$1" = "create" ]; then
   fi
 
   if [ "$SKIP" = "0" ]; then
+  if [ -n "${STAGE:-}" ] && [ -d "$STAGE" ]; then
+    mkdir -p "$FAILED_ROOT" 2>/dev/null; chmod 700 "$FAILED_ROOT" 2>/dev/null || true
+    exec 8>"$FAILED_LOCK"
+    if flock -w 10 8; then failed_evidence_cleanup 2; else echo "=== $(date '+%F %T') 清理失败证据 SKIP_LOCK pid=$$ ===" >> "$LOG"; fi
+    exec 8>&-
+  fi
   sh /home/j/.openclaw/workspace/tools/stage-agent-dbs.sh >> "$LOG" 2>&1
   sh /home/j/.openclaw/workspace/tools/gen-recovery-doc.sh >> "$LOG" 2>&1
   sh /home/j/.openclaw/workspace/tools/backup-report.sh > /home/j/.openclaw/workspace/state/backup-report.txt 2>&1
   echo "=== $(date '+%F %T') 开始在原生盘打包 ===" >> "$LOG"
   # 2026-11-06 告警修复：sqlite 头探测 10s 硬超时，慢盘/冷缓存下会误杀整次备份 → 有界重试 3 次
-  BAK_OK=0
+  BAK_OK=0; KEEP_DONE=0
   for i in 1 2 3; do
-    TRY="$STAGE/.try$i"; rm -rf "$TRY"; mkdir -p "$TRY"
+    TRY="$STAGE/.try$i"; rm -rf -- "${TRY:?}"; mkdir -p "$TRY"
     echo "=== $(date '+%F %T') openclaw backup 尝试 $i/3 ===" >> "$LOG"
-    if openclaw backup create --output "$TRY" --verify >> "$LOG" 2>&1; then
+    ATT_LOG="$TRY/openclaw-output.log"
+    openclaw backup create --output "$TRY" --verify 2>&1 | tee -a "$LOG" "$ATT_LOG"
+    ORC=${PIPESTATUS[0]}
+    if [ "$ORC" -eq 0 ]; then
       mv -f "$TRY"/*.tar.gz "$STAGE"/ 2>/dev/null
-      rm -rf "$TRY"; BAK_OK=1; break
+      rm -rf -- "${TRY:?}"; BAK_OK=1; break
     fi
-    echo "=== $(date '+%F %T') 尝试 $i 失败，清理后重试 ===" >> "$LOG"
-    rm -rf "$TRY"; sleep 20
+    echo "=== $(date '+%F %T') 尝试 $i 失败(rc=$ORC)，清理后重试 ===" >> "$LOG"
+    if [ "$KEEP_DONE" = "0" ]; then
+      if keep_failed_try "$TRY" "$i" "$ORC"; then KEEP_DONE=1; fi
+    fi
+    rm -rf -- "${TRY:?}"; sleep 20
   done
   [ "$BAK_OK" = "1" ] || { echo "=== $(date '+%F %T') 打包连续 3 次失败 ===" >> "$LOG"; echo "打包失败" >> "$LOG"; exit 1; }
   fi

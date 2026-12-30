@@ -54,8 +54,8 @@ def log(msg):
 def fetch_jobs():
     """取 cron 列表；失败返回 None（不抛异常，避免告警任务自己炸）。"""
     try:
-        p = subprocess.run(["openclaw", "cron", "list", "--json"],
-                           capture_output=True, text=True, timeout=90)
+        p = subprocess.run(["python3", "/home/j/.openclaw/workspace/tools/cron-list-effective.py"],
+                           capture_output=True, text=True, timeout=150)
     except Exception as e:
         log("cron list 异常: %r" % (e,))
         return None

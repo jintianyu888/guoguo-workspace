@@ -35,11 +35,11 @@ def say(msg):
 
 def slot_hours():
     """从 openclaw cron list 里取本任务的 cron 表达式，解析出小时列表。"""
-    bins = ["/home/j/.npm-global/bin/openclaw", "/home/j/.openclaw/tmp/agent-cli/openclaw"]
-    for b in bins + ["openclaw"]:
+    bins = ["helper"]
+    for b in bins:
         try:
-            p = subprocess.run([b, "cron", "list", "--json"], capture_output=True,
-                               text=True, timeout=60)
+            p = subprocess.run(["python3", "/home/j/.openclaw/workspace/tools/cron-list-effective.py"], capture_output=True,
+                               text=True, timeout=90)
             data = json.loads(p.stdout or "{}")
             for j in data.get("jobs", []):
                 if (j.get("name") or "").strip() == JOB_NAME:

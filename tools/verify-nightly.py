@@ -8,7 +8,7 @@ TARGETS = ('每日用量快照', '晚间核查')
 
 
 def main():
-    r = subprocess.run([CLI, 'cron', 'list', '--json'], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(['python3', W + '/tools/cron-list-effective.py'], capture_output=True, text=True, timeout=150)
     try:
         d = json.loads(r.stdout)
     except Exception:

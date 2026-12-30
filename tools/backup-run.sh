@@ -9,6 +9,21 @@ W=/home/j/.openclaw/workspace
 LED="python3 $W/tools/backup-ledger.py"
 LOG="$W/state/work/bk-run.log"
 
+# 2026-12-30 根治：白天临时重跑会触发 backup-quiet 暂停约 54 个任务，导致审计假少并打断运行中任务。
+# T1 重活只允许 00:00-08:00（Asia/Shanghai）；确需越权必须 BACKUP_FORCE=1 + 非空原因，落审计日志。
+if [ -z "${BACKUP_FORCE:-}" ]; then
+  _h=$(TZ=Asia/Shanghai date +%H)
+  case "$_h" in
+    00|01|02|03|04|05|06|07) ;;
+    *) echo "=== $(date "+%F %T") backup-run 拒绝：不在备份窗口 00:00-08:00（hour=$_h）；日审/巡检只建任务，不直接跑 ===" >> "$LOG"; exit 7;;
+  esac
+else
+  if [ "${BACKUP_FORCE:-}" != "1" ] || [ -z "${BACKUP_FORCE_REASON:-}" ]; then
+    echo "=== $(date "+%F %T") backup-run 拒绝：BACKUP_FORCE=1 时必须同时给 BACKUP_FORCE_REASON ===" >> "$LOG"; exit 7
+  fi
+  printf '[%s] FORCE backup-run reason=%s user=%s\n' "$(date '+%F %T')" "$BACKUP_FORCE_REASON" "$(id -un 2>/dev/null || echo ?)" >> "$W/state/work/backup-force.log"
+fi
+
 echo "=== $(date "+%F %T") backup-run 开始（v1.1）" >> "$LOG"
 
 # —— 预检 1：update-capture 隐私标记 ——

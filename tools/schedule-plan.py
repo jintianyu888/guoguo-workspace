@@ -20,7 +20,7 @@ def db():
     return c
 
 def cron():
-    r = subprocess.run(['openclaw','cron','list','--json'], capture_output=True, text=True, timeout=600)
+    r = subprocess.run(['python3','/home/j/.openclaw/workspace/tools/cron-list-effective.py'], capture_output=True, text=True, timeout=600)
     d = json.loads(r.stdout)
     return d if isinstance(d, list) else d.get('jobs', d)
 

@@ -39,7 +39,7 @@ fi
 # 4 备份类 cron 连续报错（每 2 小时查一次，避免频繁拉 CLI）
 if [ $(( 10#$(date +%H) % 2 )) -eq 0 ] && [ "$(date +%M)" -lt 30 ]; then
   tmp=$(mktemp)
-  timeout 120 openclaw cron list --json --timeout 60000 > "$tmp" 2>/dev/null || true
+  timeout 120 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py > "$tmp" 2>/dev/null || true
   bad=$(python3 - "$tmp" <<PYEOF
 import json,sys
 try:

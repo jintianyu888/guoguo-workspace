@@ -81,7 +81,7 @@ case "$CFG" in {*) ok "配置文件可读取（agents 段）";; *) ng "配置读
 
 sec "三、任务与脚本"
 # 18 cron 总量
-CJ=$(timeout 40 openclaw cron list --json 2>/dev/null)
+CJ=$(timeout 60 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null)
 if [ -n "$CJ" ]; then
   TN=$(printf '%s' "$CJ" | python3 -c "import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get('jobs',[]);print(len(j))" 2>/dev/null || echo 0)
   EN=$(printf '%s' "$CJ" | python3 -c "import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get('jobs',[]);print(sum(1 for x in j if x.get('enabled')))" 2>/dev/null || echo 0)
@@ -89,7 +89,7 @@ if [ -n "$CJ" ]; then
   { [ "${EN:-0}" -ge 1 ] && [ "${TN:-0}" -le 100 ] && [ "${EN:-0}" -le "${TN:-0}" ] && ok "定时任务 ${EN}/${TN} 启用"; } || ng "定时任务异常（${EN}/${TN}）"
 else ng "定时任务列表读取失败"; fi
 # 19 近期任务错误
-ER=$(timeout 40 openclaw cron list --json 2>/dev/null | python3 -c "
+ER=$(timeout 60 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "
 import json,sys
 d=json.load(sys.stdin); j=d if isinstance(d,list) else d.get('jobs',[])
 bad=[x.get('name') for x in j if str(x.get('lastStatus','')).lower() in ('error','failed')]

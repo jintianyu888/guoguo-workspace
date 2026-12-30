@@ -58,7 +58,7 @@ done | tail -10 || true
 
 # 4) 定时任务失败（真实真源：automations）
 sec "定时任务 lastRunStatus=error"
-timeout 40 openclaw automations list --json 2>/dev/null | python3 -c "
+timeout 60 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "
 import json,sys
 try: d=json.load(sys.stdin)
 except Exception: print('(读取失败)'); raise SystemExit

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 检查「剧本每日交付」最近一次运行是否成功投递。失败/未跑 → 输出告警（由 announce 投递给麦克）。成功 → 静默。零 token。
 set -u
-J=$(openclaw cron list --json 2>/dev/null | python3 -c '
+J=$(python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c '
 import sys,json
 try:
     d=json.load(sys.stdin)

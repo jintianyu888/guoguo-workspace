@@ -65,12 +65,12 @@ archsz=$(du -sm /home/j/.openclaw-archives 2>/dev/null | awk '{print $1}')
 if [ -n "$archsz" ] && [ "$archsz" -gt 1024 ]; then warn "归档躺在 ext4: .openclaw-archives $((archsz/1024))G（应迁 NAS）"; else ok "ext4 无滞留归档"; fi
 open=$(python3 $W/tools/tasks-db.py list 2>/dev/null | grep -c -E "\[pending|\[in_progress")
 if [ -n "$open" ] && [ "$open" -gt 6 ]; then warn "未结任务 ${open} 条（上限 6）"; else ok "未结任务 ${open:-0} 条"; fi
-cron_out=$(timeout 45 openclaw cron list 2>/dev/null)
+cron_out=$(timeout 120 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null)
 if [ -n "$cron_out" ]; then
-  en=$(( $(echo "$cron_out" | wc -l) - 1 ))
-  if [ "$en" -le 100 ]; then ok "cron 启用 ${en} 条"; else warn "cron 启用 ${en} 条（超 100）"; fi
-  err=$(echo "$cron_out" | grep -c " error")
-  if [ "$err" -eq 0 ]; then ok "cron 无报错任务"; else warn "cron 报错 ${err} 个"; fi
+  en=$(printf '%s' "$cron_out" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(sum(1 for j in d.get("jobs",[]) if j.get("enabled")))' 2>/dev/null)
+  err=$(printf '%s' "$cron_out" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(sum(1 for j in d.get("jobs",[]) if str(j.get("lastRunStatus","")).lower() in ("error","failed")))' 2>/dev/null)
+  if [ "${en:-0}" -le 100 ]; then ok "cron 启用 ${en:-0} 条"; else warn "cron 启用 ${en:-0} 条（超 100）"; fi
+  if [ "${err:-0}" -eq 0 ]; then ok "cron 无报错任务"; else warn "cron 报错 ${err:-0} 个"; fi
 else warn "cron 列表取不到"; fi
 newest=$(ls -t /mnt/d/openclaw-backups/*tar.gz 2>/dev/null | head -1)
 if [ -n "$newest" ]; then

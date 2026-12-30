@@ -37,7 +37,7 @@ def count_tools(ws):
 
 
 def cron_jobs():
-    raw = subprocess.run(CLI + " cron list --json", shell=True, capture_output=True, text=True, timeout=120).stdout or ""
+    raw = subprocess.run("python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py", shell=True, capture_output=True, text=True, timeout=180).stdout or ""
     try:
         d = json.loads(raw)
         return d if isinstance(d, list) else (d.get("jobs") or d.get("automations") or [])

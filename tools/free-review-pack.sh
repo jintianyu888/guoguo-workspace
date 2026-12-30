@@ -37,7 +37,7 @@ EOF
   echo
   echo "## 3) 今日失败的定时任务"
   echo '```'
-  timeout 60 openclaw cron list 2>/dev/null | grep -E "error|failed" | head -20
+  timeout 90 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c 'import sys,json; d=json.load(sys.stdin); [print(j.get("name"),"|",j.get("lastRunStatus")) for j in d.get("jobs",[]) if str(j.get("lastRunStatus","")).lower() in ("error","failed")]' 2>/dev/null | head -20
   echo '```'
   echo
   echo "## 4) 今日告警增量"

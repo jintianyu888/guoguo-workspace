@@ -198,7 +198,7 @@ if [ "${ROLLBACK:-0}" = "0" ]; then
     ACNT=""; CCNT=""
     for i in 1 2 3; do
       AOUT=$(timeout 120 openclaw agents list --json 2>/dev/null); ARC=$?
-      COUT=$(timeout 120 openclaw cron list --json 2>/dev/null); CRC=$?
+      COUT=$(timeout 150 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null); CRC=$?
       ACNT=$(printf '%s' "$AOUT" | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d if isinstance(d,list) else d.get('agents',[])))" 2>/dev/null)
       CCNT=$(printf '%s' "$COUT" | python3 -c "import json,sys;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get('jobs',[]);print(len(j))" 2>/dev/null)
       [ "$ARC" = "0" ] && [ "$CRC" = "0" ] && [ -n "$ACNT" ] && [ -n "$CCNT" ] && break

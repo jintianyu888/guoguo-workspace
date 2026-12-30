@@ -28,10 +28,7 @@ mkdir -p "$WS/state/self-review"
   [ -n "$_OC" ] || _OC=/home/j/.npm-global/bin/openclaw
   _CJ=""; _ERRT=/tmp/.fp-cron-err.$; _RC=0
   for _try in 1 2 3 4; do
-    _OUT=$(timeout 60 "$_OC" cron list --json 2>>"$_ERRT"); _rc=$?
-    if [ -n "$_OUT" ]; then _CJ="$_OUT"; _RC=0; break; fi
-    _RC=$_rc
-    _OUT=$(timeout 60 "$_OC" automations list --json 2>>"$_ERRT"); _rc=$?
+    _OUT=$(timeout 120 python3 "$W/tools/cron-list-effective.py" 2>>"$_ERRT"); _rc=$?
     if [ -n "$_OUT" ]; then _CJ="$_OUT"; _RC=0; break; fi
     _RC=$_rc
     sleep 5

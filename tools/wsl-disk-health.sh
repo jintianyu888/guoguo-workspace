@@ -314,7 +314,7 @@ if [ "${FAILED:-0}" -gt 0 ]; then add WARN "失败的 systemd 单元" "${FAILED}
 GWPID=$(pgrep -f 'dist/index.js gateway' | head -1)
 if [ -n "$GWPID" ]; then add PASS "OpenClaw 网关" "运行中 (pid $GWPID)"; else add FAIL "OpenClaw 网关" "未发现进程"; fi
 if ss -ltn 2>/dev/null | grep -q ':18789'; then add PASS "网关端口 18789" "监听中"; else add FAIL "网关端口 18789" "未监听"; fi
-CJOBS=$(timeout 40 openclaw cron list --json 2>/dev/null | python3 -c "import sys,json;print(len(json.load(sys.stdin).get('jobs',[])))" 2>/dev/null)
+CJOBS=$(timeout 60 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "import sys,json;print(len(json.load(sys.stdin).get('jobs',[])))" 2>/dev/null)
 if [ -n "$CJOBS" ]; then add PASS "cron 任务数" "$CJOBS 个"; else add WARN "cron 任务数" "未取到"; fi
 ALIST=$(timeout 40 openclaw automations list --all 2>/dev/null)
 ATOT=$(echo "$ALIST" | tail -n +2 | grep -c .)

@@ -33,7 +33,7 @@ d=json.load(open('/home/j/.openclaw/openclaw.json'))
 print(sum(1 for k,v in d['agents']['entries'].items() if v.get('workspace') and not os.path.isdir(v['workspace'])))" 2>/dev/null || echo 999)
 chk "workspaces-exist" "${MISS:-999}" "0"
 # 8 定时任务数
-CJ=$(timeout 90 openclaw cron list --json 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);print(len(d.get('jobs',d) if isinstance(d,dict) else d))" 2>/dev/null || echo 0)
+CJ=$(timeout 120 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "import sys,json;d=json.load(sys.stdin);print(len(d.get('jobs',d) if isinstance(d,dict) else d))" 2>/dev/null || echo 0)
 [ "${CJ:-0}" -ge 80 ] && ok "cron-jobs" "$CJ" || ng "cron-jobs" "$CJ<80"
 # 9 最新备份时效（<30h）
 NEW=$(ls -t /mnt/d/openclaw-backups/*.tar.gz 2>/dev/null | head -1)

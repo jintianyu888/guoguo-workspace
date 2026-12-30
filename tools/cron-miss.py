@@ -105,7 +105,7 @@ def main():
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--no-grace', action='store_true')
     a = ap.parse_args()
-    out = subprocess.run(['openclaw', 'cron', 'list', '--json'], capture_output=True, text=True, timeout=180)
+    out = subprocess.run(['python3', '/home/j/.openclaw/workspace/tools/cron-list-effective.py'], capture_output=True, text=True, timeout=150)
     try:
         d = json.loads(out.stdout)
     except Exception:
@@ -119,7 +119,7 @@ def main():
     rescheduled = []
     reactivated = []
     for j in jobs:
-        if not j.get('enabled', True):
+        if not j.get('enabled', True) or j.get('_backup_paused'):
             continue
         sch = j.get('schedule') or {}
         if sch.get('kind') not in (None, 'cron'):

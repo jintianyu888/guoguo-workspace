@@ -61,7 +61,7 @@ for p in sr[-12:]:
 parts.append('\n## 7. Butler self-reviews (last 28h, %d files)\n%s' % (len(sr), '\n\n'.join(chunks) if chunks else '(none)'))
 
 cronpy = "import sys,json;d=json.load(sys.stdin);j=d if isinstance(d,list) else d.get('jobs',[]);bad=[x for x in j if (x.get('lastDeliveryStatus') or '') in ('not-requested','failed')];print(len(j),'jobs',len(bad),'not delivering');[print(' -',x.get('name'),x.get('lastDeliveryStatus')) for x in bad[:20]]"
-parts.append('\n## 8. Scheduled job delivery status\n```\n' + sh('/home/j/.npm-global/bin/openclaw cron list --json 2>/dev/null | python3 -c "' + cronpy + '"') + '\n```')
+parts.append('\n## 8. Scheduled job delivery status\n```\n' + sh('python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "' + cronpy + '"') + '\n```')
 
 text = '\n'.join(parts)
 parts.append('\n## 9. Closure holes (done without independent verify)\n```\n' + sh('cd ' + WS + ' && python3 tools/closure-scan.py 7 2>&1 | head -40') + '\n```')

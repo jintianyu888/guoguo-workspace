@@ -151,7 +151,7 @@ stime=(st.get("ts") or "")[5:16]
 nflog=os.path.join(WS,"state/notify-fail.log")
 nf=sh("awk -v c=\"$(date -d '24 hours ago' '+%F %T')\" '/^[0-9][0-9][0-9][0-9]-/ {if (substr($0,1,19) >= c) n++} END{print n+0}' "+nflog, 8) or "n/a"
 cron_fail="n/a"
-_c=sh("timeout 6 openclaw cron list --json", 9)
+_c=sh("timeout 20 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py", 22)
 if _c.startswith("[") or _c.startswith("{"):
     try:
         _o=json.loads(_c)

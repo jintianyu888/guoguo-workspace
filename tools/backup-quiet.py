@@ -116,6 +116,19 @@ def save_state(count, capped, dropped=0):
 
 
 def do_pause(dry, limit, only_ids):
+    # 2026-12-30：静默入口硬闸门，防止绕过 backup-run 在白天暂停全局任务。
+    if not dry:
+        h = datetime.datetime.now().hour
+        if os.environ.get('BACKUP_QUIET_FORCE') != '1':
+            if not (0 <= h < 8):
+                print('拒绝：不在备份窗口 00:00-08:00（hour=%d）；如需越权设 BACKUP_QUIET_FORCE=1' % h)
+                return 7
+        else:
+            try:
+                with open(os.path.join(WS, 'state', 'work', 'backup-force.log'), 'a') as f:
+                    f.write('[%s] FORCE backup-quiet direct user=%s\n' % (now(), os.environ.get('USER', '?')))
+            except Exception:
+                pass
     if os.path.exists(STATE):
         print('已处于静默状态，先 resume'); return 4
     pending = pending_from_ledger()

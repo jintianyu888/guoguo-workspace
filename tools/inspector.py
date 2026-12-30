@@ -100,7 +100,7 @@ def load_jobs():
         try: pulled = int(open(SNAP_TS).read().strip())
         except ValueError: pulled = 0
     if not (pulled and time.time() - pulled < 600):
-        r = subprocess.run(["timeout", "120", "openclaw", "cron", "list", "--all", "--json"],
+        r = subprocess.run(["timeout", "120", "python3", f"{WS}/tools/cron-list-effective.py", "--all"],
                            capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():
             open(SNAP, "w").write(r.stdout)
@@ -115,7 +115,8 @@ def load_jobs():
     jobs = d.get("jobs", d) if isinstance(d, dict) else d
     snap_in_pause = bool(pulled and datetime.fromtimestamp(pulled, CST).strftime("%H%M") >= "0055"
                          and datetime.fromtimestamp(pulled, CST).strftime("%H%M") <= "0140")
-    return jobs, pulled, (PAUSE_WIN or snap_in_pause)
+    quiet_active = bool(isinstance(d, dict) and (d.get("_meta") or {}).get("quiet_state"))
+    return jobs, pulled, (quiet_active or snap_in_pause)
 
 # ---------- 耗时历史（近5次） ----------
 HIST_P = f"{WS}/state/inspector/dur-history.json"

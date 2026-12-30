@@ -10,7 +10,7 @@ DISK=$(df -h / /mnt/c 2>/dev/null | awk "NR>1{printf \"%s %s \", \$6, \$5}")
 NVS="/usr/lib/wsl/lib/nvidia-smi"; [ -x "$NVS" ] || NVS=$(command -v nvidia-smi 2>/dev/null)
 if [ -x "$NVS" ]; then GPU=$("$NVS" --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader 2>/dev/null | head -1); [ -n "$GPU" ] || GPU="未采集"; else GPU="无独显(3070未装)"; fi
 GW=$(systemctl --user show openclaw-gateway -p ActiveEnterTimestamp -p MemoryCurrent 2>/dev/null | tr "\n" " "); [ -n "$GW" ] || GW="未采集"
-JOBERR=$(timeout 25 openclaw automations list 2>/dev/null | grep -ciE "error|failed")
+JOBERR=$(timeout 40 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c 'import sys,json;d=json.load(sys.stdin);print(sum(1 for j in d.get("jobs",[]) if str(j.get("lastRunStatus","")).lower() in ("error","failed")))' 2>/dev/null); [ -n "$JOBERR" ] || JOBERR="未采集"
 TODO=$(grep -c "^- \[" $W/state/pending-tasks.md 2>/dev/null); [ -n "$TODO" ] || TODO=0
 ALERT=$(grep -cE "🔴|待处理|open" $W/state/security-alerts.md 2>/dev/null); [ -n "$ALERT" ] || ALERT=0
 BK=$(cat $W/state/backup-report.md 2>/dev/null | head -1); [ -n "$BK" ] || BK="未采集"

@@ -17,7 +17,7 @@ if [ -z "$OCLI" ]; then
   rm -f "$TMP" "$ERR"; exit 127
 fi
 set +e
-"$OCLI" automations list --all --json > "$TMP" 2>"$ERR"
+python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py --all > "$TMP" 2>"$ERR"
 rc=$?
 set -e
 if [ "$rc" -ne 0 ]; then

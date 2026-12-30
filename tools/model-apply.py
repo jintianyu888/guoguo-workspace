@@ -28,7 +28,7 @@ if DO and chk.returncode == 0:
     print("    应用:", "OK" if out.returncode == 0 else out.stderr.strip()[:200])
 
 # ③ cron 别名 / 漂移改写
-d = json.loads(run("openclaw cron list --json").stdout or "{}")
+d = json.loads(run("python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py").stdout or "{}")
 jobs = d if isinstance(d, list) else d.get("jobs", d)
 alias = P.get("alias_canonical") or {}
 allow = set((P.get("allowed_overrides") or {}).get("jobs") or [])

@@ -14,7 +14,7 @@ for f in $(ls -t "$W"/state/work/*.log "$W"/state/*.log 2>/dev/null | head -8); 
   echo "  $(basename "$f"): START=$s DONE=$d 尾行: $last"
 done
 echo "== 即将运行的定时任务 =="
-openclaw cron list --json 2>/dev/null | python3 -c "
+python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "
 import sys,json,datetime
 d=json.load(sys.stdin); jobs=d.get('jobs',d) if isinstance(d,dict) else d
 rows=[]

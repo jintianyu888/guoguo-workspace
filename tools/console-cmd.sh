@@ -19,7 +19,7 @@ cron_count(){
   # v2 2026-11-16: 3 次重试取最大值，读取不全不再误判 FAIL
   local best_n=0 best_o="0 0" o n i
   for i in 1 2 3; do
-    o=$(timeout 25 openclaw cron list --json 2>/dev/null | python3 -c "import json,sys
+    o=$(timeout 40 python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py 2>/dev/null | python3 -c "import json,sys
 try:
     d=json.load(sys.stdin); j=d if isinstance(d,list) else d.get('jobs',d.get('data',[]))
     print(len(j), sum(1 for x in j if x.get('enabled')))

@@ -17,7 +17,7 @@ def sh(c):
         return ''
 
 def cron_counts():
-    raw = sh('openclaw cron list --json')
+    raw = sh('python3 /home/j/.openclaw/workspace/tools/cron-list-effective.py')
     try:
         d = json.loads(raw)
         jobs = d.get('jobs') if isinstance(d, dict) else d
