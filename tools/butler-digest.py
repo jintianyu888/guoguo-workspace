@@ -130,12 +130,12 @@ def render(items, week):
 
 
 def _block(items, week):
-    L = [BEGIN, '### 跨管家周摘要 %s（自动生成，只读指针）' % week]
-    for it in items[:10]:
-        L.append('- %s（%s）' % (it['text'][:110], it['src']))
-    L.append('全文：state/briefs/butler-weekly-%s.md' % week)
-    L.append(END)
-    return '\n'.join(L)
+    return '\n'.join([
+        BEGIN,
+        '### 跨管家周摘要 %s（自动生成，只读指针）' % week,
+        '- 本周 %d 条，全文：state/briefs/butler-weekly-%s.md' % (len(items), week),
+        END,
+    ])
 
 
 def _prune_backups(keep=8):
