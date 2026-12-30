@@ -19,6 +19,7 @@ WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.environ.get("CRON_EFFECTIVE_LEDGER") or os.path.join(WS, "state", "backup-quiet", "ledger.jsonl")
 STATE = os.environ.get("CRON_EFFECTIVE_STATE") or os.path.join(WS, "state", "backup-quiet", "state.json")
 LOG = os.environ.get("CRON_EFFECTIVE_LOG") or os.path.join(WS, "state", "work", "cron-list-effective.log")
+PEAK_STATE = os.environ.get("CRON_EFFECTIVE_PEAK") or os.path.join(WS, "state", "work", "peak-governor.json")
 
 
 def _log(msg):
@@ -89,6 +90,14 @@ def pending_from_ledger():
     return pending
 
 
+def peak_paused_ids():
+    try:
+        d = json.load(open(PEAK_STATE, encoding="utf-8"))
+        return set(d.get("paused") or [])
+    except Exception:
+        return set()
+
+
 def main():
     args = set(sys.argv[1:])
     all_mode = "--all" in args
@@ -97,6 +106,7 @@ def main():
     jobs = fetch_jobs()
     state_exists = os.path.exists(STATE)
     pending = pending_from_ledger()
+    peak_paused = peak_paused_ids()
     residue = bool(pending and not state_exists)
     if residue:
         _log("WARN ledger pending=%d 但 state.json 不存在（疑似静默窗中断），不恢复任务" % len(pending))
@@ -117,8 +127,13 @@ def main():
             # pause 进行中（intent 已写、disable 尚未生效）或人工恢复：保持 enabled，不标暂停
             if not residue:
                 jj["_backup_pause_in_progress"] = True
+        if not raw_mode and jid in peak_paused and not jj.get("enabled"):
+            jj["enabled"] = True
+            jj["_peak_paused"] = True
         if raw_mode or all_mode or jj.get("enabled"):
             out.append(jj)
+    peak_n = sum(1 for j in out if j.get("_peak_paused"))
+    restored = paused + peak_n
     meta = {
         "source": "cron-list-effective",
         "raw_total": len(jobs),
@@ -126,15 +141,17 @@ def main():
         "raw_disabled": sum(1 for j in jobs if isinstance(j, dict) and not j.get("enabled")),
         "quiet_state": state_exists,
         "quiet_paused": paused,
+        "peak_paused": peak_n,
+        "normal_disabled": max(0, sum(1 for j in jobs if isinstance(j, dict) and not j.get("enabled")) - restored),
         "ledger_pending": len(pending),
         "ledger_residue": residue,
         "mismatch": mismatch,
         "effective_enabled": sum(1 for j in out if j.get("enabled")),
     }
     if summary:
-        print("total=%d enabled=%d disabled=%d paused=%d quiet=%s residue=%s" % (
-            meta["raw_total"], meta["effective_enabled"], meta["raw_disabled"],
-            paused, state_exists, residue))
+        print("total=%d effective_enabled=%d raw_enabled=%d normal_disabled=%d quiet_paused=%d peak_paused=%d quiet=%s residue=%s" % (
+            meta["raw_total"], meta["effective_enabled"], meta["raw_enabled"], meta["normal_disabled"],
+            paused, peak_n, state_exists, residue))
         return 0
     print(json.dumps({"jobs": out, "_meta": meta}, ensure_ascii=False))
     return 0
