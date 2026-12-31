@@ -111,6 +111,7 @@ keep_failed_try() (
 )
 # 2026-11-15 修（#1001）：退出兜底清理暂存——超时/被杀也会执行，前提是 X 盘已有同尺寸副本
 cleanup_stage() {
+  if [ -n "${BTMP:-}" ]; then rm -rf -- "${BTMP:?}" 2>/dev/null || true; fi
   [ -n "${F:-}" ] || return 0
   case "$F" in "$STAGE"/*) ;; *) return 0 ;; esac
   [ -f "$F" ] || return 0
@@ -152,10 +153,20 @@ if [ "$1" = "create" ]; then
   BAK_OK=0; KEEP_DONE=0
   for i in 1 2 3; do
     TRY="$STAGE/.try$i"; rm -rf -- "${TRY:?}"; mkdir -p "$TRY"
-    echo "=== $(date '+%F %T') openclaw backup 尝试 $i/3 ===" >> "$LOG"
+    # 2026-12-31 #1124：网关 TMPDIR=/home/j/.openclaw/tmp 自 12-25 起是 backup-excluded 软链。
+    # OpenClaw 会返回未解析的软链路径作 scratch，tar 过滤器把 state/tmp 下全部 43 个
+    # SQLite 快照当 excluded 静默跳过 → verify 缺 coverage。强制独立 TMPDIR 在源树外的暂存区。
+    BTMP="$STAGE/.openclaw-tmp-$$_$i"
+    rm -rf -- "${BTMP:?}"; mkdir -p "$BTMP"; chmod 700 "$BTMP"
+    case "$(realpath -m -- "$BTMP")" in
+      /home/j/.openclaw|/home/j/.openclaw/*|/home/j/openclaw-workspaces|/home/j/openclaw-workspaces/*)
+        echo "=== $(date '+%F %T') 拒绝：备份 TMPDIR 落在源树内 $BTMP ===" >> "$LOG"; exit 1;;
+    esac
+    echo "=== $(date '+%F %T') openclaw backup 尝试 $i/3（TMPDIR=$BTMP） ===" >> "$LOG"
     ATT_LOG="$TRY/openclaw-output.log"
-    openclaw backup create --output "$TRY" --verify 2>&1 | tee -a "$LOG" "$ATT_LOG"
+    TMPDIR="$BTMP" openclaw backup create --output "$TRY" --verify 2>&1 | tee -a "$LOG" "$ATT_LOG"
     ORC=${PIPESTATUS[0]}
+    rm -rf -- "${BTMP:?}"; BTMP=""
     if [ "$ORC" -eq 0 ]; then
       mv -f "$TRY"/*.tar.gz "$STAGE"/ 2>/dev/null
       rm -rf -- "${TRY:?}"; BAK_OK=1; break
