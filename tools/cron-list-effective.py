@@ -13,7 +13,7 @@
 --raw：原样输出 --all 真值，不做任何恢复（排障用）。
 --summary：打印一行摘要（total/enabled/disabled/paused）。
 """
-import json, os, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.environ.get("CRON_EFFECTIVE_LEDGER") or os.path.join(WS, "state", "backup-quiet", "ledger.jsonl")
@@ -32,7 +32,13 @@ def _log(msg):
 
 
 def fetch_jobs():
-    oc = os.environ.get("OPENCLAW_BIN") or "openclaw"
+    oc = os.environ.get("OPENCLAW_BIN") or shutil.which("openclaw")
+    if not oc:
+        for _p in (os.path.expanduser("~/.npm-global/bin/openclaw"), "/home/j/.npm-global/bin/openclaw"):
+            if os.path.exists(_p):
+                oc = _p
+                break
+    oc = oc or "openclaw"
     last = ""
     for _ in range(2):
         try:

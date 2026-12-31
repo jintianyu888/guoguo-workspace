@@ -26,6 +26,7 @@ mkdir -p "$WS/state/self-review"
   # 2026-12-28 修：cron/定时器环境 PATH 缺 npm-global，timeout 找不到 openclaw → 用绝对路径；失败记录退出码
   _OC=$(command -v openclaw 2>/dev/null || true)
   [ -n "$_OC" ] || _OC=/home/j/.npm-global/bin/openclaw
+  export OPENCLAW_BIN="$_OC"
   _CJ=""; _ERRT=/tmp/.fp-cron-err.$; _RC=0
   for _try in 1 2 3 4; do
     _OUT=$(timeout 120 python3 "$W/tools/cron-list-effective.py" 2>>"$_ERRT"); _rc=$?
