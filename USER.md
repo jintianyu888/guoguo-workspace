@@ -23,6 +23,7 @@
 ## 运行与备份
 - 重启只走 bash tools/restart-gateway.sh --reason "..."，禁 gateway.restart/裸 systemctl；周日 04:00 整机重启由 OpenClaw-Weekly-Reboot 执行；先预告，20–30 秒送达后执行；开机报平安。
 - 重大升级/变更前 tools/pre-upgrade-backup.sh，失败停；每日 01:00 全量备份；重任务 ≥02:00；远端不可达不得跳本地保留。
+- 备份空间一律不扩容（主公 2026-12-31 23:37 令）；D/X/E/H/NAS 备份目录都靠自动保留与清理维持水位，不再把「扩容」列为选项，也不再就「清旧档或扩容」请示主公。
 - 长任务网关托管（systemd-run/定时器），禁 setsid/nohup。密钥走加密接收窗口，不聊天明文。
 - 任务账本唯一真源 state/tasks/tasks.db；只走 tools/tasks-db.py。待拍板立刻写 kind=decision、标题「【待拍板】」、status=pending，带方案+建议+代价；批后 done+note。
 - 改动必须落文件并读回；每天开工 tools/daily-gate.py --write；规则真源 tools/rules.json；周末 23:00 前清账。
