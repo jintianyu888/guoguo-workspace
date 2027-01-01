@@ -2,7 +2,8 @@
 # pkg-upgrade-apply.sh v1.1 (2026-12-10)
 # 软件升级流程 第 5 阶段：按批次执行 = 快照 -> 安装(--no-deps) -> freeze diff 校验 -> 冒烟 -> 失败回滚
 # 用法: pkg-upgrade-apply.sh --venv asr|embed --batch <批次名> [--dry-run] [--force]
-# 退出码: 0 成功 / 2 参数或计划问题 / 3 失败已回滚 / 4 回滚失败需人工 / 5 需要批准
+# 回滚: pkg-upgrade-apply.sh --rollback <state/rollback/pkg/TS/venv>
+# 退出码: 0 成功 / 2 参数或计划问题 / 3 失败已回滚 / 4 回滚失败需人工 / 5 需要批准 / 6 自动升级已停用(#1130)
 set -uo pipefail
 W=/home/j/.openclaw/workspace
 MIRROR=https://mirrors.aliyun.com/pypi/simple/
@@ -81,6 +82,36 @@ PYEOF
 )
 [ -n "$SEL" ] || { echo "计划里没有这个批次：$VENV/$BATCH" >&2; exit 2; }
 POLICY=$(printf '%s\n' "$SEL" | head -1)
+# #1130 stopgap，2027-02-01 前复核，负责人 work；--force 仅限人工、自动调用禁用
+if [ "$POLICY" != "auto" ] && [ "$FORCE" != "1" ]; then
+  echo "该批次需人工批准：确认后加 --force，并在半价窗执行" >&2
+  exit 5
+fi
+if [ "$POLICY" = "auto" ] && [ "$FORCE" != "1" ] \
+   && { [ "$VENV" = "asr" ] || [ "$VENV" = "embed" ]; }; then
+  mkdir -p "$OUT" 2>/dev/null || true
+  MODE=run
+  if [ "$DRY" = "1" ]; then MODE=dry; fi
+  if ! printf '%s\tvenv=%s\tbatch=%s\tmode=%s\treason=1130\n' "$(date '+%F %T %z')" "$VENV" "$BATCH" "$MODE" >> "$OUT/blocked-1130.log"; then
+    echo "WARN: blocked-1130.log 写入失败" >&2
+  fi
+  if [ "$DRY" = "1" ]; then
+    echo "【#1130 止血】$VENV/$BATCH 自动升级已停用（dry-run 亦拦截，退出 6）；人工评估后执行：bash tools/pkg-upgrade-apply.sh --venv $VENV --batch $BATCH --force" >&2
+    exit 6
+  fi
+  echo "【#1130 止血】$VENV/$BATCH 自动升级已停用（退出 6），请人工评估后执行：" >&2
+  echo "  bash tools/pkg-upgrade-apply.sh --venv $VENV --batch $BATCH --force" >&2
+  echo "  现有快照/备份与 --rollback 保留；复核期至 2027-02-01。" >&2
+  exit 6
+fi
+# #1130 止血：asr/embed 的 --force 仅限人工放行，但留审计
+if [ "$FORCE" = "1" ] \
+   && { [ "$VENV" = "asr" ] || [ "$VENV" = "embed" ]; }; then
+  mkdir -p "$OUT" 2>/dev/null || true
+  if ! printf '%s\tvenv=%s\tbatch=%s\tmode=force\treason=1130\n' "$(date '+%F %T %z')" "$VENV" "$BATCH" >> "$OUT/blocked-1130.log"; then
+    echo "WARN: blocked-1130.log 写入失败" >&2
+  fi
+fi
 ITEMS=$(printf '%s\n' "$SEL" | tail -n +2)
 SPECS=""
 say "批次 $VENV/$BATCH（策略 $POLICY）"
@@ -89,10 +120,7 @@ while IFS='|' read -r spec old; do
   echo "    $spec   (当前 $old)"
   SPECS="$SPECS $spec"
 done <<< "$ITEMS"
-if [ "$POLICY" != "auto" ] && [ "$FORCE" != "1" ]; then
-  echo "该批次需人工批准：确认后加 --force，并在半价窗执行" >&2
-  exit 5
-fi
+if [ "$DRY" = "1" ]; then say "dry-run：不安装，退出"; exit 0; fi
 
 TS=$(date +%Y%m%d-%H%M%S)
 D=$ROLL/$TS/$VENV
@@ -107,8 +135,6 @@ if cp -al "$VD" "$D/venv.hl" 2>"$D/snap.err"; then
 else
   say "    硬链接快照失败（$(head -1 "$D/snap.err" 2>/dev/null)），只能按 freeze 回滚"
 fi
-if [ "$DRY" = "1" ]; then say "dry-run：不安装，退出"; exit 0; fi
-
 say "2/4 安装 --no-deps"
 # shellcheck disable=SC2086
 if ! env PIP_CONFIG_FILE=/dev/null "$PIP" install --no-deps -i "$MIRROR" --trusted-host "$TRUST" --disable-pip-version-check $SPECS >> "$D/install.log" 2>&1; then
