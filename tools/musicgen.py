@@ -22,6 +22,23 @@
   python tools/musicgen.py --prompt "..." --model large --out x.wav
 """
 import argparse, os, sys, time, json, subprocess, tempfile, wave
+
+
+def _ensure_venv():
+    """系统 python3 直接跑时自动切到 tts312 venv（torch 只装在那里）。"""
+    try:
+        import torch  # noqa: F401
+        return
+    except ImportError:
+        pass
+    vp = os.environ.get("MUSICGEN_PY", "/home/j/.openclaw/venvs/tts312/bin/python")
+    vdir = os.path.dirname(os.path.dirname(vp))
+    if os.path.exists(vp) and not os.environ.get("_MUSICGEN_REEXEC") and os.path.realpath(sys.prefix) != os.path.realpath(vdir):
+        os.environ["_MUSICGEN_REEXEC"] = "1"
+        os.execv(vp, [vp, os.path.abspath(__file__)] + sys.argv[1:])
+
+
+_ensure_venv()
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 import torch
 import torchaudio
