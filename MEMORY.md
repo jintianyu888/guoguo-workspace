@@ -65,6 +65,7 @@
 - 主公手册 docs/主公手册-20261110.md（bash tools/manual.sh）；规则真源 tools/rules.json（python3 tools/rules-check.py）；调度真源 docs/调度总表-真源.md。
 - 飞书 open_id：主 app ou_74fec7bc81cc6ec6d2b4de1c0967923b；备份 app ou_19e43ddd…96b；维护 app ou_008693…7b3。
 - 语义记忆：memory.search=ollama/nomic-embed-text（768 维），实际在 B 机算（A 11434 是代理）；A 11435 冷备但换 A 需重嵌；索引为派生物。
+- 果果邮箱：guoguo@agentmail.to（AgentMail 2027-01-02 开通；登录邮箱 jintianyu777@163.com；API key 在 secret store AGENTMAIL_API_KEY；收发 `python3 tools/agentmail.py`）；每日学新随机定时见 docs/每日学新-20261225.md（oc-daily-learn.timer）。
 
 <!-- BUTLER-DIGEST:BEGIN -->
 ### 跨管家周摘要 2026-W53（自动生成，只读指针）

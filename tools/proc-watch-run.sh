@@ -9,7 +9,7 @@ rc=$?
 if [ -n "$out" ]; then
   ST="$W/state/.procwatch/last"
   CLASS="--alert"
-  if [ -f "$ST" ] && [ ! -s "$ST" ] && [ $(( $(date +%s) - $(stat -c %Y "$ST" 2>/dev/null || echo 0) )) -le 300 ]; then
+  if [ -f "$ST" ] && [ ! -s "$ST" ] && [ $(( $(date +%s) - $(stat -c %Y "$ST" 2>/dev/null || echo 0) )) -le 300 ] && printf '%s' "$out" | grep -q '已解除' && ! printf '%s' "$out" | grep -qE '发现|异常'; then
     CLASS="--class report"
   fi
   if [ "$CLASS" = "--class report" ]; then

@@ -6,6 +6,7 @@
 #   - 计划内：安全重启单元(safe-restart-*)或 restart-gateway.sh 触发的，带 reason
 #   - 疑似异常：systemd 自己拉起（Main process exited / Scheduled restart），高亮报警
 set -u
+export LC_ALL=C
 export PATH=/home/j/.npm-global/bin:/usr/bin:/bin:/usr/sbin:/sbin
 W=/home/j/.openclaw/workspace
 ST=$W/state/gw-restart-notice
@@ -18,7 +19,64 @@ log(){ echo "[$(date '+%F %T')] $*" >> "$LOG"; }
 exec 9>"$LOCK"
 flock -n 9 || exit 0
 
+PAL=$ST/pending-alert
+if [ -f "$PAL" ]; then
+  if [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --alert "$(cat "$PAL")" >/dev/null 2>&1; then
+    rm -f "$PAL" "$ST/pending-alert.tries"
+    log "pending-alert resent ok"
+  else
+    _AT=$(( $(cat "$ST/pending-alert.tries" 2>/dev/null || echo 0) + 1 ))
+    echo "$_AT" > "$ST/pending-alert.tries"
+    echo "$(date '+%F %T') NOTIFY_FAIL pending-alert try=$_AT/3" >> "$ST/notify-fail.log"
+    if [ "$_AT" -ge 3 ]; then
+      mkdir -p "$ST/dead"
+      mv -f "$PAL" "$ST/dead/pending-alert-$(date +%s)" 2>/dev/null || rm -f "$PAL"
+      rm -f "$ST/pending-alert.tries"
+      log "pending-alert FAILED x3 -> dead"
+    fi
+  fi
+fi
+
 START=$(systemctl --user show openclaw-gateway -p ExecMainStartTimestamp --value 2>/dev/null)
+
+# 2027-01-02 #1138：计划内重启未就绪 -> 落 pending-health，由本 2 分钟 timer 复核；>300s 仍不就绪则升级 alert
+PEND=$ST/pending-health
+if [ -f "$PEND" ]; then
+  _PE=$(cut -d'|' -f1 "$PEND" 2>/dev/null || echo 0)
+  case "$_PE" in ''|*[!0-9]*) _PE=0;; esac
+  _PS=$(cut -d'|' -f2 "$PEND" 2>/dev/null || true)
+  if [ "$_PE" = "0" ]; then
+    rm -f "$PEND"
+    log "pending-health corrupt -> dropped"
+  elif [ -n "$START" ] && [ "$_PS" != "$START" ]; then
+    rm -f "$PEND" "$ST/pending-health.tries"
+    log "pending-health stale start -> reset ($_PS != $START)"
+  else
+    _HC=$(timeout 10 curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:18789/health 2>/dev/null)
+    if [ "$_HC" = "200" ]; then
+      rm -f "$PEND" "$ST/pending-health.tries"
+      log "pending-health cleared (health 200)"
+    elif [ $(( $(date +%s) - _PE )) -gt 300 ]; then
+      if [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --alert "【网关重启未就绪】计划内重启后超过 5 分钟仍未就绪（health=$_HC），请查看 openclaw-gateway" >/dev/null 2>&1; then
+        rm -f "$PEND" "$ST/pending-health.tries"
+        log "pending-health timeout health=$_HC -> alert sent"
+      else
+        _TRY=$(( $(cat "$ST/pending-health.tries" 2>/dev/null || echo 0) + 1 ))
+        echo "$_TRY" > "$ST/pending-health.tries"
+        echo "$(date '+%F %T') NOTIFY_FAIL pending-health timeout health=$_HC try=$_TRY/3" >> "$ST/notify-fail.log"
+        if [ "$_TRY" -ge 3 ]; then
+          mkdir -p "$ST/dead"
+          mv -f "$PEND" "$ST/dead/pending-health-$(date +%s)" 2>/dev/null || rm -f "$PEND"
+          rm -f "$ST/pending-health.tries"
+          log "pending-health timeout health=$_HC -> alert FAILED x3 -> moved to dead"
+        else
+          log "pending-health timeout health=$_HC -> alert FAILED try=$_TRY (will retry)"
+        fi
+      fi
+    fi
+  fi
+fi
+
 PID=$(systemctl --user show openclaw-gateway -p MainPID --value 2>/dev/null)
 ACT=$(systemctl --user show openclaw-gateway -p ActiveState --value 2>/dev/null)
 [ -z "$START" ] && exit 0
@@ -38,11 +96,19 @@ KIND="疑似异常重启"; HINT=""; PLANNED=0
 # 原来靠 grep journal 会把自己批准的重启误判成「疑似异常」。改以 safe-restart-result.json 为准。
 _REST=$W/state/work/safe-restart-result.json
 if [ -f "$_REST" ]; then
-  _P=$(python3 -c 'import json,sys,datetime
+  _P=$(GW_START="$START" python3 -c 'import json,sys,datetime
 try:
     d=json.load(open(sys.argv[1]))
     ts=datetime.datetime.strptime(d.get("ts",""),"%Y-%m-%d %H:%M:%S")
-    if (datetime.datetime.now()-ts).total_seconds() < 1800 and d.get("mode")=="ok":
+    import os
+    st=os.environ.get("GW_START","").strip()
+    okwin=False
+    try:
+        sts=datetime.datetime.strptime(st,"%a %Y-%m-%d %H:%M:%S %Z")
+        okwin=abs((sts-ts).total_seconds())<=120
+    except Exception:
+        okwin=(datetime.datetime.now()-ts).total_seconds()<120
+    if okwin and d.get("mode")=="ok":
         print("PLANNED|"+str(d.get("reason","")).replace(chr(10)," ")[:120])
 except Exception:
     pass' "$_REST" 2>/dev/null)
@@ -85,10 +151,22 @@ mod=__import__("incident_ledger") if False else None' 2>/dev/null || true)
   python3 "$W/tools/incident-ledger.py" append "$REC" >/dev/null 2>&1 || true
 fi
 
+if [ "$PLANNED" = 1 ] && [ "$OK" = 0 ] && [ ! -e "$PEND" ]; then
+  if printf '%s|%s\n' "$(date +%s)" "$START" > "$PEND.tmp" 2>/dev/null && mv -f "$PEND.tmp" "$PEND" 2>/dev/null; then
+    log "pending-health created start=$START"
+  fi
+fi
 [ "$OK" = 0 ] && KIND="启动未就绪（$KIND）"
 if [ "$PLANNED" = "1" ]; then
   [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --class report "$MSG" >/dev/null 2>&1 || true
 else
-  [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --alert "$MSG" >/dev/null 2>&1 || true
+  if [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --alert "$MSG" >/dev/null 2>&1; then
+    :
+  else
+    printf '%s' "$MSG" > "$PAL.tmp" 2>/dev/null && mv -f "$PAL.tmp" "$PAL" 2>/dev/null
+    rm -f "$ST/pending-alert.tries"
+    echo "$(date '+%F %T') NOTIFY_FAIL new-alert" >> "$ST/notify-fail.log"
+    log "new alert notify failed -> queued pending-alert"
+  fi
 fi
 exit 0
