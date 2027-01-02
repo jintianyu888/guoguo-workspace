@@ -189,10 +189,20 @@ def notify(text, alert=False):
             return
         ok = False
         try:
-            # 2026-11-02 双审(qwen3.8-max+glm-5.3)后修：脚本在 BASE/tools 下，原用 WORK_DIR(state/work) 拼出不存在路径 → rc=127 每轮必失败入死信
-            _cat = "安保告警" if alert else "安保通知"
-            r = subprocess.run(["bash", os.path.join(BASE, "tools", "notify.sh"), _cat, text],
-                               cwd=WORK_DIR, timeout=120, stdout=subprocess.DEVNULL,
+            # 2027-01-02：普通人员播报走安防管家账号；陌生人等真告警仍走统一告警口。
+            env = dict(os.environ)
+            env["NOTIFY_AGENT"] = "security-patrol"
+            env["NOTIFY_FROM"] = "security"
+            env["NOTIFY_BELONG"] = "security"
+            if alert:
+                env.pop("NOTIFY_TARGET", None)
+                env.pop("NOTIFY_ACCOUNT", None)
+                args = ["bash", os.path.join(BASE, "tools", "notify.sh"), "--alert", "安保告警：" + text]
+            else:
+                env["NOTIFY_ACCOUNT"] = "security"
+                env["NOTIFY_TARGET"] = "user:ou_cf8816b49b9230067e0007c0f9c04e70"
+                args = ["bash", os.path.join(BASE, "tools", "notify.sh"), "--class", "report", "安保通知 " + text]
+            r = subprocess.run(args, cwd=WORK_DIR, timeout=120, env=env, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
             ok = (r.returncode == 0)
         except Exception as e:

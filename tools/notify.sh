@@ -227,6 +227,7 @@ if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
     model) _srcl="模型管家(model)" ;;
     calendar) _srcl="日程管家(calendar)" ;;
     wealth) _srcl="理财管家(wealth)" ;;
+    security) _srcl="安防管家(security)" ;;
     main) _srcl="果果(main)" ;;
     "") _cmdline=$(tr '\0' ' ' < /proc/$PPID/cmdline 2>/dev/null)
         _scr=$(printf '%s' "$_cmdline" | awk '{for(i=1;i<=NF;i++) if($i ~ /\.py$/){print $i; exit}}')
@@ -240,6 +241,7 @@ if [ "${NOTIFY_NOFOOTER:-0}" != "1" ] && [ -n "$MSG" ]; then
     model) _ownl="模型管家(model)" ;;
     calendar) _ownl="日程管家(calendar)" ;;
     wealth) _ownl="理财管家(wealth)" ;;
+    security) _ownl="安防管家(security)" ;;
     main) _ownl="果果(main)" ;;
     "") _ownl="未标注" ;;
     *) _ownl="$_BELONGREF" ;;
