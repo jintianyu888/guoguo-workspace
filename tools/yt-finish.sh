@@ -42,4 +42,4 @@ msg="教学视频已就绪：mp4=$n wav=$w 合计=$sz
 $list
 手机下载: https://gy.taild2d30d.ts.net:8443/d0c4d4b3d6f1a1077bf8dce1/"
 echo "$msg" > /home/j/.openclaw/workspace/state/work/yt-share-report.txt
-NOTIFY_ALERT=1 bash /home/j/.openclaw/workspace/tools/notify.sh "$msg" >/dev/null 2>&1 || true
+NOTIFY_FROM=main NOTIFY_BELONG=main bash /home/j/.openclaw/workspace/tools/notify.sh --class report --to-owner "$msg" >/dev/null 2>&1 || true

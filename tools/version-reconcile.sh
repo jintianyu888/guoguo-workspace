@@ -46,7 +46,7 @@ if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$TODAY" ]; then exit 0;
 echo "$TODAY" >"$STAMP"
 
 MSG=$(DRIFT_JSON="$MISMATCH" python3 -c 'import json,os;print("、".join("%s=%s（A=%s）"%(x["node"],x["version"],x["a"]) for x in json.loads(os.environ["DRIFT_JSON"])))')
-NOTIFY_FROM=main NOTIFY_BELONG=升级 bash "$W/tools/notify.sh" --alert "⚠️ 版本漂移：$MSG —— 已落账本，等自派工/窗口同步升级" >/dev/null 2>&1
+NOTIFY_FROM=main NOTIFY_BELONG=升级 bash "$W/tools/notify.sh" --class report --to-owner "⚠️ 版本漂移：$MSG —— 已落账本，等自派工/窗口同步升级" >/dev/null 2>&1
 
 TITLE="两端版本漂移：$MSG，升级落后一端"
 if ! python3 "$W/tools/tasks-db.py" list --status pending 2>/dev/null | grep -qF "两端版本漂移"; then

@@ -16,7 +16,7 @@ run_one zai/glm-5.4 --thinking on
 run_one zai/glm-5.3
 if [ "$DONE" -gt 0 ]; then
   MSG=$(head -c 900 state/tmp/rev-retry-kimi*.txt 2>/dev/null; head -c 900 state/tmp/rev-retry-zai*.txt 2>/dev/null)
-  timeout 25 bash tools/notify.sh --alert "待办机制·第二家评审补跑完成（$DONE 家有效）：$MSG" >/dev/null 2>&1
+  timeout 25 bash tools/notify.sh --class report "待办机制·第二家评审补跑完成（$DONE 家有效）：$MSG" >/dev/null 2>&1
 else
   timeout 25 bash tools/notify.sh --alert "告警：待办机制·第二家评审仍失败，需人工介入" >/dev/null 2>&1
 fi

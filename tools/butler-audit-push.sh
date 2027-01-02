@@ -17,6 +17,6 @@ $BODY
 if [ -n "$HITS" ]; then MSG="$MSG
 要点：
 $HITS"; fi
-NOTIFY_ALERT=1 timeout 40 bash tools/notify.sh "$MSG" >/dev/null 2>&1 &
+NOTIFY_FROM=main NOTIFY_BELONG=main timeout 40 bash tools/notify.sh --class report --to-owner "$MSG" >/dev/null 2>&1 &
 sleep 3
 echo "pushed-ok"

@@ -24,7 +24,7 @@ if [ -f "$LASTF" ]; then L=$(cat "$LASTF"); NOW=$(date +%s); [ $((NOW-L)) -lt 86
 HIT=$(awk -v r="$RSS_G" -v t="$TH" "BEGIN{print (r>=t)?1:0}")
 echo "快照 $REP | RSS=${RSS_G}G 阈值=${TH}G 触发=$HIT 静默窗=$QUIET 24h已重启=$BREAK"
 if [ "$HIT" != "1" ]; then
-  timeout 30 bash tools/notify.sh --alert "网关RSS ${RSS_G}G 未触线(${TH}G)，仅留快照 $REP" >/dev/null 2>&1 || true
+  echo "$(date '+%F %T') RSS ${RSS_G}G 未触线(${TH}G)，仅留快照 $REP" >> state/reports/gw-mem-window.log
   exit 0
 fi
 if [ "$QUIET" = "1" ]; then

@@ -113,5 +113,5 @@ else:
         print("⚠️ " + "；".join(stale))
 
 if "--notify" in sys.argv and stale:
-    os.system("cd %s && bash tools/notify.sh --p0 '模型更新提醒' '%s' >/dev/null 2>&1" % (WS, "；".join(stale).replace("'", "")))
+    os.system("cd %s && NOTIFY_FROM=model NOTIFY_BELONG=model bash tools/notify.sh --class report --to-owner '模型更新提醒' '%s' >/dev/null 2>&1" % (WS, "；".join(stale).replace("'", "")))
 sys.exit(1 if stale else 0)

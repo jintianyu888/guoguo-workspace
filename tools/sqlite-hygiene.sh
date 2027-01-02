@@ -24,6 +24,7 @@ flock -n 9 || exit 0
 cd /home/j/.openclaw || exit 0
 DOW=$(date +%u)
 ALERTS=""
+RECOVERED=""
 RESULT="{"
 
 for db in $DBS; do
@@ -44,8 +45,9 @@ PY
 )
   after=$( [ -f "$wal" ] && stat -c %s "$wal" || echo 0 )
   log "$db main=$((main/1024/1024))MB wal=${before}->${after}B $out"
-  [ "$before" -gt "$ALERT_BYTES" ] && ALERTS="$ALERTS 亚健康WAL:${db}=$((before/1024/1024))MB->$((after/1024/1024))MB"
-  [ "$after" -gt "$ALERT_BYTES" ] && ALERTS="$ALERTS 严重:checkpoint未生效:${db}=$((after/1024/1024))MB"
+  if [ "$after" -gt "$ALERT_BYTES" ]; then ALERTS="$ALERTS 严重:checkpoint未生效:${db}=$((after/1024/1024))MB"
+  elif [ "$before" -gt "$ALERT_BYTES" ]; then RECOVERED="$RECOVERED 亚健康WAL已回收:${db}=$((before/1024/1024))MB->$((after/1024/1024))MB"
+  fi
   # 周日且主库超阈值 -> vacuum（只做一次，失败不影响其他库）
   FREE_KB=$(df -Pk /home/j/.openclaw | awk 'NR==2{print $4}')
   NEED_KB=$(( main*3/1024 ))
@@ -73,5 +75,9 @@ printf '{"ts":"%s","dbs":%s}\n' "$(date -Iseconds)" "$RESULT" > "$STATE"
 if [ -n "$ALERTS" ]; then
   log "ALERT$ALERTS"
   [ -f "$W/tools/notify.sh" ] && timeout 60 bash "$W/tools/notify.sh" --alert "SQLite 卫生告警$ALERTS" >/dev/null 2>&1 || true
+fi
+if [ -n "$RECOVERED" ]; then
+  log "RECOVERED$RECOVERED"
+  [ -f "$W/tools/notify.sh" ] && NOTIFY_FROM=maint NOTIFY_BELONG=maint timeout 60 bash "$W/tools/notify.sh" --class report "SQLite 卫生播报$RECOVERED" >/dev/null 2>&1 || true
 fi
 exit 0

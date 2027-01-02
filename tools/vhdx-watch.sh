@@ -20,7 +20,7 @@ msg=""
 if [ "$host" -gt $((950*1024*1024*1024)) ]; then msg="vhdx 已 ${hostg}G，超过 950G 阈值"; fi
 if [ "$ratio" -gt 125 ]; then msg="${msg:+$msg；}宿主占用是实际用量的 $((ratio/100)).$((ratio%100)) 倍，疑似只增不减，建议压缩+fstrim"; fi
 if [ -n "$msg" ]; then
-  bash /home/j/.openclaw/workspace/tools/notify.sh --alert "【WSL镜像膨胀】$msg" >/dev/null 2>&1 || true
+  NOTIFY_FROM=maint NOTIFY_BELONG=maint bash /home/j/.openclaw/workspace/tools/notify.sh --class report "【WSL镜像膨胀】$msg" >/dev/null 2>&1 || true
   echo "$ts ALERT $msg" >> "$LOG"
 fi
 # 2026-12-22 主公令「机制更新，别总让我去清」：膨胀超阈值不再等人，自动置一次性压缩标志；

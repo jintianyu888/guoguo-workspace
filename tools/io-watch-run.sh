@@ -8,7 +8,17 @@ W=/home/j/.openclaw/workspace
 out=$(bash "$W/tools/io-watch.sh" 2>&1)
 rc=$?
 if [ -n "$out" ]; then
-  bash "$W/tools/notify.sh" --alert "$out" >/dev/null 2>&1 \
-    || { echo "$(date '+%F %T') NOTIFY_FAIL $out" >> "$W/state/io-watch-notify-fail.log"; printf '%s\n' "$out"; }
+  ST="$W/state/.iowatch/last"
+  CLASS="--alert"
+  if [ -f "$ST" ] && [ ! -s "$ST" ] && [ $(( $(date +%s) - $(stat -c %Y "$ST" 2>/dev/null || echo 0) )) -le 300 ]; then
+    CLASS="--class report"
+  fi
+  if [ "$CLASS" = "--class report" ]; then
+    NOTIFY_FROM=maint NOTIFY_BELONG=maint bash "$W/tools/notify.sh" $CLASS "$out" >/dev/null 2>&1 \
+      || { echo "$(date '+%F %T') NOTIFY_FAIL $out" >> "$W/state/io-watch-notify-fail.log"; printf '%s\n' "$out"; }
+  else
+    bash "$W/tools/notify.sh" $CLASS "$out" >/dev/null 2>&1 \
+      || { echo "$(date '+%F %T') NOTIFY_FAIL $out" >> "$W/state/io-watch-notify-fail.log"; printf '%s\n' "$out"; }
+  fi
 fi
 exit $rc

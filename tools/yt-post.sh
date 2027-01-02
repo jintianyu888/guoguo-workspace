@@ -25,4 +25,4 @@ msg="YouTube 教学视频下载完成：mp4=$cnt wav=$wav 总大小=$size
 $list
 目录: $D"
 echo "$msg" > /home/j/.openclaw/workspace/state/work/yt-download-report.txt
-NOTIFY_ALERT=1 bash /home/j/.openclaw/workspace/tools/notify.sh "YouTube 教学视频下载完成｜$msg" >/dev/null 2>&1 || true
+NOTIFY_FROM=main NOTIFY_BELONG=main bash /home/j/.openclaw/workspace/tools/notify.sh --class report --to-owner "YouTube 教学视频下载完成｜$msg" >/dev/null 2>&1 || true

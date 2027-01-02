@@ -8,7 +8,7 @@ mkdir -p "$OUT"
 D=$(date +%F); TS=$(date '+%F %T')
 exec 9>"$WS/state/work/daily-health.lock"
 if ! flock -n 9; then
-  timeout 30 bash "$WS/tools/notify.sh" --alert "【告警】每日体检：上一轮仍在运行，本轮跳过" "" >/dev/null 2>&1 || true
+  NOTIFY_FROM=maint NOTIFY_BELONG=maint timeout 30 bash "$WS/tools/notify.sh" --class report "每日体检：上一轮仍在运行，本轮跳过" >/dev/null 2>&1 || true
   exit 3
 fi
 

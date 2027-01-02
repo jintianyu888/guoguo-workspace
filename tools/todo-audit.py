@@ -114,7 +114,7 @@ def main():
     if notify and (candidates or broken or zombie):
         msg = "【待办审查】待关 %d 条(%s)；验收失效 %s；僵尸 %s" % (
             len(candidates), ",".join(candidates) or "无", ",".join(broken) or "无", ",".join(zombie) or "无")
-        sh("bash " + os.path.join(W, "tools/notify.sh") + " --alert \"" + msg.replace('"', "'") + "\"", 60)
+        sh("NOTIFY_FROM=main NOTIFY_BELONG=main bash " + os.path.join(W, "tools/notify.sh") + " --class report --to-owner \"" + msg.replace('"', "'") + "\"", 60)
     return 0
 
 if __name__ == "__main__":

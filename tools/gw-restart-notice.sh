@@ -33,7 +33,7 @@ PREV_TS=${PREV%%|*}
 PREV_PID=$(echo "$PREV" | cut -d"|" -f2)
 # 近 10 分钟内的重启原因线索
 J=$(journalctl --user -u openclaw-gateway --since "-10 min" --no-pager 2>/dev/null)
-KIND="疑似异常重启"; HINT=""
+KIND="疑似异常重启"; HINT=""; PLANNED=0
 # 2026-11-08 修：重启由独立单元 safe-restart-* 执行，网关 journal 里没有 safe-restart 字样，
 # 原来靠 grep journal 会把自己批准的重启误判成「疑似异常」。改以 safe-restart-result.json 为准。
 _REST=$W/state/work/safe-restart-result.json
@@ -56,18 +56,22 @@ if [ "$KIND" = "疑似异常重启" ] && echo "$J" | grep -qE 'safe-restart|rest
 elif echo "$J" | grep -qE 'Main process exited, code=(killed|dumped)|Scheduled restart|watchdog'; then
   HINT=$(echo "$J" | grep -E 'Main process exited|Scheduled restart' | tail -1 | cut -c1-160)
 fi
+[ "$KIND" = "计划内重启" ] && PLANNED=1
 # 启动是否成功（3 次探测 /health）
 OK=0
 for i in 1 2 3; do
   [ "$(timeout 10 curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18789/health 2>/dev/null)" = "200" ] && { OK=1; break; }
   sleep 5
 done
+if [ "$OK" = 1 ]; then HEALTH_TXT='HTTP 200 已就绪'
+elif [ "$PLANNED" = 1 ]; then HEALTH_TXT='重启中未就绪，交看门狗/探活复核'
+else HEALTH_TXT='未就绪，需人工查看'; fi
 MSG="【网关重启回执】$(date '+%m-%d %H:%M')
 判定：$KIND
 上一次启动：$PREV_TS
 本次启动：$START（pid $PID，状态 $ACT）
 上一次 pid：${PREV_PID:-未知}
-健康检查：$([ $OK = 1 ] && echo 'HTTP 200 已就绪' || echo '未就绪，需人工查看')
+健康检查：$HEALTH_TXT
 ${HINT:-}"
 log "$KIND | $PREV_TS -> $START | pid=$PID health=$OK | $HINT"
 
@@ -82,8 +86,8 @@ mod=__import__("incident_ledger") if False else None' 2>/dev/null || true)
 fi
 
 [ "$OK" = 0 ] && KIND="启动未就绪（$KIND）"
-if [ "$KIND" = "计划内重启" ]; then
-  [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" "$MSG" >/dev/null 2>&1 || true
+if [ "$PLANNED" = "1" ]; then
+  [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --class report "$MSG" >/dev/null 2>&1 || true
 else
   [ -f "$W/tools/notify.sh" ] && timeout 90 bash "$W/tools/notify.sh" --alert "$MSG" >/dev/null 2>&1 || true
 fi

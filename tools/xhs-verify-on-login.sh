@@ -16,10 +16,10 @@ try:
     d=json.loads(raw); print(d.get('count',0) if d.get('ok') else 'ERR')
 except Exception: print('PARSE_ERR')" 2>/dev/null)
     if [ "$CNT" != "0" ] && [ "$CNT" != "ERR" ] && [ "$CNT" != "PARSE_ERR" ]; then
-      bash $W/tools/notify.sh --p0 "小红书搜谱链路已通：关键词测试返回 $CNT 条结果，格格可以用了。" 2>/dev/null || true
+      NOTIFY_FROM=main NOTIFY_BELONG=main bash $W/tools/notify.sh --class report --to-owner "小红书搜谱链路已通：关键词测试返回 $CNT 条结果，格格可以用了。" 2>/dev/null || true
       echo "VERIFY_OK cnt=$CNT" >> "$LOG"
     else
-      bash $W/tools/notify.sh --p0 "小红书扫码登录成功，但搜索验证没出结果（cnt=$CNT），需要我再看。" 2>/dev/null || true
+      NOTIFY_FROM=main NOTIFY_BELONG=main bash $W/tools/notify.sh --class report --to-owner "小红书扫码登录成功，但搜索验证没出结果（cnt=$CNT），需要我再看。" 2>/dev/null || true
       echo "VERIFY_FAIL cnt=$CNT" >> "$LOG"
     fi
     exit 0
